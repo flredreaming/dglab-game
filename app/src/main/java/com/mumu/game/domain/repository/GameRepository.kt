@@ -2,6 +2,7 @@ package com.mumu.game.domain.repository
 
 import com.mumu.game.domain.model.GameDefinition
 import com.mumu.game.domain.model.Room
+import kotlinx.coroutines.flow.Flow
 
 interface GameRepository {
     fun getGameList(): List<GameDefinition>
@@ -12,6 +13,8 @@ interface GameRepository {
 
     fun getRoom(roomId: String): Room
 
+    fun observeRoom(roomId: String): Flow<Room>
+
     fun setReady(roomId: String, playerId: String, isReady: Boolean): Room
 
     fun setAutoContinue(roomId: String, enabled: Boolean): Room
@@ -21,6 +24,8 @@ interface GameRepository {
     fun confirmNextRound(roomId: String, playerId: String): Room
 
     fun playNextRound(roomId: String): Room
+
+    fun finishMatch(roomId: String): Room
 
     fun resetRoomForNextMatch(roomId: String): Room
 }
