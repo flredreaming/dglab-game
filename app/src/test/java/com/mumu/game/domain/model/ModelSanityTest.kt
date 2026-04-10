@@ -28,15 +28,15 @@ class ModelSanityTest {
     @Test
     fun room_defaultsSupportFutureMatchFlow() {
         val room = Room(
-            id = "ROOM1",
+            roomId = "ROOM1",
             gameId = "random-high-card",
         )
 
+        assertEquals("ROOM1", room.roomId)
         assertEquals(RoomStatus.WAITING, room.status)
         assertTrue(room.players.isEmpty())
         assertTrue(room.autoContinueEnabled)
-        assertNull(room.currentMatch)
-        assertNull(room.lastRoundResult)
+        assertNull(room.currentMatchId)
         assertNull(room.lastMatchSummary)
     }
 
