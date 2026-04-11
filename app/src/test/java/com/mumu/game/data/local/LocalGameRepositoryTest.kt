@@ -1,0 +1,166 @@
+package com.mumu.game.data.local
+
+import com.mumu.game.domain.model.GameOutcome
+import com.mumu.game.domain.model.RoomStatus
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LocalGameRepositoryTest {
+    private val repository = LocalGameRepository()
+
+    @Test
+    fun createRoom_marksCreatorAsHostAndNotReady() {
+        val room = repository.createRoom(gameId = "dice", playerName = "Host")
+
+        assertTrue(room.roomId.matches(Regex("[A-Z]{4,6}")))
+        assertEquals("dice", room.gameId)
+        assertEquals(RoomStatus.WAITING, room.status)
+        assertEquals(1, room.players.size)
+        assertTrue(room.players.single().isHost)
+        assertFalse(room.players.single().isReady)
+    }
+
+    @Test
+    fun joinRoom_addsSecondPlayerWhenRoomExists_andRejectsThirdPlayer() {
+        val createdRoom = repository.createRoom(gameId = "dice", playerName = "Host")
+
+        val joinedRoom = repository.joinRoom(createdRoom.roomId, "Guest")
+
+        assertEquals(2, joinedRoom.players.size)
+        assertEquals(listOf("Host", "Guest"), joinedRoom.players.map { it.name })
+        assertFalse(joinedRoom.players[1].isHost)
+
+        assertThrows(IllegalStateException::class.java) {
+            repository.joinRoom(createdRoom.roomId, "Third")
+        }
+    }
+
+    @Test
+    fun observeRoom_emitsUpdatesFromRoomChanges() = runBlocking {
+        val createdRoom = repository.createRoom(gameId = "dice", playerName = "Host")
+        val nextEmission = async(start = CoroutineStart.UNDISPATCHED) {
+            repository.observeRoom(createdRoom.roomId).drop(1).first()
+        }
+
+        repository.joinRoom(createdRoom.roomId, "Guest")
+
+        val observedRoom = nextEmission.await()
+        assertEquals(2, observedRoom.players.size)
+        assertEquals(repository.getRoom(createdRoom.roomId), observedRoom)
+    }
+
+    @Test
+    fun startMatch_requiresBothPlayersReady() {
+        val roomId = createReadyRoom(setGuestReady = false)
+
+        assertThrows(IllegalStateException::class.java) {
+            repository.startMatch(roomId)
+        }
+
+        val readyRoom = repository.setReady(roomId, repository.getRoom(roomId).players[1].id, true)
+        val startedRoom = repository.startMatch(roomId)
+
+        assertEquals(RoomStatus.READY, readyRoom.status)
+        assertEquals(RoomStatus.PLAYING, startedRoom.status)
+        assertNotNull(startedRoom.currentMatchId)
+        assertNull(startedRoom.lastMatchSummary)
+    }
+
+    @Test
+    fun confirmNextRound_waitsForBothPlayersWhenAutoContinueDisabled() {
+        val roomId = createStartedRoom()
+        repository.setAutoContinue(roomId, false)
+
+        val afterRound = repository.playNextRound(roomId)
+        val afterFirstConfirmation = repository.confirmNextRound(roomId, afterRound.players[0].id)
+        val afterSecondConfirmation = repository.confirmNextRound(roomId, afterRound.players[1].id)
+
+        assertEquals(RoomStatus.ROUND_CONFIRMING, afterRound.status)
+        assertTrue(afterFirstConfirmation.players.first { it.id == afterRound.players[0].id }.continueConfirmed)
+        assertEquals(RoomStatus.ROUND_CONFIRMING, afterFirstConfirmation.status)
+        assertTrue(afterSecondConfirmation.players.all { !it.continueConfirmed })
+        assertEquals(RoomStatus.PLAYING, afterSecondConfirmation.status)
+    }
+
+    @Test
+    fun playThreeRounds_producesFinalResult() {
+        val roomId = createStartedRoom()
+
+        repository.playNextRound(roomId)
+        repository.playNextRound(roomId)
+        val finishedRoom = repository.playNextRound(roomId)
+
+        assertEquals(RoomStatus.FINISHED, finishedRoom.status)
+        assertNull(finishedRoom.currentMatchId)
+        assertNotNull(finishedRoom.lastMatchSummary)
+        assertEquals(3, finishedRoom.lastMatchSummary?.rounds?.size)
+        assertEquals(3, finishedRoom.lastMatchSummary?.totalRounds)
+        assertNotNull(finishedRoom.lastMatchSummary?.finalResult)
+        assertTrue(finishedRoom.players.all { !it.continueConfirmed })
+    }
+
+    @Test
+    fun finishMatch_andResetRoomForNextMatch_clearTransientFlags() {
+        val roomId = createStartedRoom()
+        val room = repository.getRoom(roomId)
+        repository.setAutoContinue(roomId, false)
+        repository.playNextRound(roomId)
+        repository.confirmNextRound(roomId, room.players[0].id)
+
+        val finishedRoom = repository.finishMatch(roomId)
+        val resetRoom = repository.resetRoomForNextMatch(roomId)
+
+        assertEquals(RoomStatus.FINISHED, finishedRoom.status)
+        assertNull(finishedRoom.currentMatchId)
+        assertFalse(finishedRoom.autoContinueEnabled)
+        assertTrue(finishedRoom.players.any { it.continueConfirmed })
+        assertEquals(RoomStatus.WAITING, resetRoom.status)
+        assertTrue(resetRoom.players.all { !it.isReady && !it.continueConfirmed })
+        assertNull(resetRoom.currentMatchId)
+        assertNull(resetRoom.lastMatchSummary)
+        assertFalse(resetRoom.autoContinueEnabled)
+    }
+
+    @Test
+    fun getGameList_returnsBuiltInCatalog() {
+        val games = repository.getGameList()
+
+        assertTrue(games.isNotEmpty())
+        assertTrue(games.all { it.id.isNotBlank() && it.name.isNotBlank() })
+    }
+
+    @Test
+    fun qrActionController_keepsLastDispatchInMemory() {
+        val controller = LocalQrActionController()
+
+        controller.dispatchMatchResult(roomId = "ROOM", result = GameOutcome.DRAW)
+
+        assertEquals("ROOM" to GameOutcome.DRAW, controller.lastDispatch)
+    }
+
+    private fun createStartedRoom(): String {
+        val roomId = createReadyRoom(setGuestReady = true)
+        repository.startMatch(roomId)
+        return roomId
+    }
+
+    private fun createReadyRoom(setGuestReady: Boolean): String {
+        val createdRoom = repository.createRoom(gameId = "dice", playerName = "Host")
+        val joinedRoom = repository.joinRoom(createdRoom.roomId, "Guest")
+        repository.setReady(createdRoom.roomId, joinedRoom.players[0].id, true)
+        if (setGuestReady) {
+            repository.setReady(createdRoom.roomId, joinedRoom.players[1].id, true)
+        }
+        return createdRoom.roomId
+    }
+}
