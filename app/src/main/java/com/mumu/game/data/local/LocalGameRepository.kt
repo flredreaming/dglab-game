@@ -62,6 +62,7 @@ class LocalGameRepository(
         updateRoom(
             roomId = roomId,
             room = room.copy(
+                status = RoomStatus.READY,
                 players = room.players + Player(
                     id = "${roomId}-P2",
                     name = playerName,
@@ -85,7 +86,7 @@ class LocalGameRepository(
             "Ready state can only change while waiting in the lobby"
         }
         val updatedPlayers = room.players.updatePlayer(playerId) { copy(isReady = isReady) }
-        val nextStatus = if (updatedPlayers.size == 2 && updatedPlayers.all(Player::isReady)) {
+        val nextStatus = if (updatedPlayers.size == 2) {
             RoomStatus.READY
         } else {
             RoomStatus.WAITING
@@ -102,6 +103,7 @@ class LocalGameRepository(
 
     override fun setAutoContinue(roomId: String, enabled: Boolean): Room = synchronized(lock) {
         val room = requireRoom(roomId)
+        check(room.status != RoomStatus.PLAYING) { "Auto-continue cannot change during active gameplay" }
         updateRoom(roomId, room.copy(autoContinueEnabled = enabled))
     }
 
@@ -216,6 +218,7 @@ class LocalGameRepository(
     override fun finishMatch(roomId: String): Room = synchronized(lock) {
         val room = requireRoom(roomId)
         val match = requireMatch(roomId)
+        check(match.rounds.size == TOTAL_ROUNDS) { "Match cannot finish before all rounds are played" }
         matches.remove(roomId)
 
         val summary = MatchSession(

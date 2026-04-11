@@ -37,8 +37,10 @@ class LocalGameRepositoryTest {
         val joinedRoom = repository.joinRoom(createdRoom.roomId, "Guest")
 
         assertEquals(2, joinedRoom.players.size)
+        assertEquals(RoomStatus.READY, joinedRoom.status)
         assertEquals(listOf("Host", "Guest"), joinedRoom.players.map { it.name })
         assertFalse(joinedRoom.players[1].isHost)
+        assertTrue(joinedRoom.players.all { !it.isReady })
 
         assertThrows(IllegalStateException::class.java) {
             repository.joinRoom(createdRoom.roomId, "Third")
@@ -77,9 +79,19 @@ class LocalGameRepositoryTest {
     }
 
     @Test
-    fun confirmNextRound_waitsForBothPlayersWhenAutoContinueDisabled() {
+    fun setAutoContinue_rejectsPlayingState() {
         val roomId = createStartedRoom()
+
+        assertThrows(IllegalStateException::class.java) {
+            repository.setAutoContinue(roomId, false)
+        }
+    }
+
+    @Test
+    fun confirmNextRound_waitsForBothPlayersWhenAutoContinueDisabled() {
+        val roomId = createReadyRoom(setGuestReady = true)
         repository.setAutoContinue(roomId, false)
+        repository.startMatch(roomId)
 
         val afterRound = repository.playNextRound(roomId)
         val afterFirstConfirmation = repository.confirmNextRound(roomId, afterRound.players[0].id)
@@ -169,28 +181,34 @@ class LocalGameRepositoryTest {
     }
 
     @Test
-    fun finishMatch_andResetRoomForNextMatch_clearTransientFlags() {
+    fun finishMatch_rejectsEarlyCompletionBeforeThreeRounds() {
         val roomId = createStartedRoom()
         val room = repository.getRoom(roomId)
-        repository.setAutoContinue(roomId, false)
         repository.playNextRound(roomId)
         repository.confirmNextRound(roomId, room.players[0].id)
 
-        val finishedRoom = repository.finishMatch(roomId)
+        assertThrows(IllegalStateException::class.java) {
+            repository.finishMatch(roomId)
+        }
+    }
+
+    @Test
+    fun resetRoomForNextMatch_clearsTransientFlags_afterCompletedMatch() {
+        val roomId = createStartedRoom()
+
+        val finishedRoom = playMatchToCompletion(roomId)
         val resetRoom = repository.resetRoomForNextMatch(roomId)
 
         assertEquals(RoomStatus.FINISHED, finishedRoom.status)
         assertNull(finishedRoom.currentMatchId)
-        assertFalse(finishedRoom.autoContinueEnabled)
+        assertTrue(finishedRoom.autoContinueEnabled)
         assertTrue(finishedRoom.players.all { !it.continueConfirmed })
-        assertEquals(1, finishedRoom.lastMatchSummary?.currentRound)
-        assertEquals(1, finishedRoom.lastMatchSummary?.rounds?.size)
         assertEquals(RoomStatus.WAITING, resetRoom.status)
         assertTrue(resetRoom.players.all { !it.isReady && !it.continueConfirmed })
         assertNull(resetRoom.currentMatchId)
         assertNull(resetRoom.currentMatch)
         assertEquals(finishedRoom.lastMatchSummary, resetRoom.lastMatchSummary)
-        assertFalse(resetRoom.autoContinueEnabled)
+        assertTrue(resetRoom.autoContinueEnabled)
     }
 
     @Test
