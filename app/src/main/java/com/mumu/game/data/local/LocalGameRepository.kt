@@ -23,7 +23,7 @@ class LocalGameRepository(
     private val games = listOf(
         GameDefinition(
             id = "dice",
-            name = "Lucky Dice",
+            name = "随机比大小",
             description = "Three quick random rounds for two local players.",
         )
     )

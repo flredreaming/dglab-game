@@ -197,6 +197,7 @@ class LocalGameRepositoryTest {
 
         assertTrue(games.isNotEmpty())
         assertTrue(games.all { it.id.isNotBlank() && it.name.isNotBlank() })
+        assertEquals("随机比大小", games.single().name)
     }
 
     @Test
