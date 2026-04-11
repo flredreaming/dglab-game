@@ -1,0 +1,82 @@
+package com.mumu.game.ui.viewmodel
+
+import com.mumu.game.data.local.LocalGameRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RoomViewModelTest {
+    private val repository = LocalGameRepository()
+
+    @Test
+    fun createRoom_updatesUiStateWithRoomId() = runBlocking {
+        val scope = testScope()
+        val viewModel = RoomViewModel(repository = repository, scope = scope)
+
+        viewModel.createRoom(gameId = "dice", playerName = "Host")
+
+        assertTrue(viewModel.uiState.value.roomId.isNotBlank())
+        assertTrue(viewModel.uiState.value.isCurrentUserHost)
+        scope.cancel()
+    }
+
+    @Test
+    fun joinRoom_missingRoom_emitsMessage() = runBlocking {
+        val scope = testScope()
+        val viewModel = RoomViewModel(repository = repository, scope = scope)
+        val message = async(start = CoroutineStart.UNDISPATCHED) {
+            viewModel.events.first() as RoomViewModel.Event.ShowMessage
+        }
+
+        viewModel.joinRoom(roomId = "MISS", playerName = "Guest")
+
+        assertTrue(message.await().message.contains("Room not found"))
+        scope.cancel()
+    }
+
+    @Test
+    fun toggleAutoContinue_updatesUiState() = runBlocking {
+        val scope = testScope()
+        val viewModel = RoomViewModel(repository = repository, scope = scope)
+        viewModel.createRoom(gameId = "dice", playerName = "Host")
+
+        viewModel.toggleAutoContinue(enabled = false)
+
+        assertFalse(viewModel.uiState.value.autoContinueEnabled)
+        scope.cancel()
+    }
+
+    @Test
+    fun startButton_onlyEnabledWhenBothReadyAndHost() = runBlocking {
+        val hostScope = testScope()
+        val hostViewModel = RoomViewModel(repository = repository, scope = hostScope)
+        hostViewModel.createRoom(gameId = "dice", playerName = "Host")
+        val roomId = hostViewModel.uiState.value.roomId
+
+        val guestScope = testScope()
+        val guestViewModel = RoomViewModel(repository = repository, scope = guestScope)
+        guestViewModel.joinRoom(roomId = roomId, playerName = "Guest")
+
+        assertFalse(hostViewModel.uiState.value.canStart)
+        assertFalse(guestViewModel.uiState.value.canStart)
+
+        val room = repository.getRoom(roomId)
+        repository.setReady(roomId, room.players[0].id, true)
+        repository.setReady(roomId, room.players[1].id, true)
+
+        assertTrue(hostViewModel.uiState.value.canStart)
+        assertFalse(guestViewModel.uiState.value.canStart)
+        hostScope.cancel()
+        guestScope.cancel()
+    }
+
+    private fun testScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+}

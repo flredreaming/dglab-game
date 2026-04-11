@@ -1,0 +1,128 @@
+package com.mumu.game.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.mumu.game.domain.model.Room
+import com.mumu.game.domain.repository.GameRepository
+import com.mumu.game.ui.state.RoomUiState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class RoomViewModel(
+    private val repository: GameRepository,
+    private val scope: CoroutineScope? = null,
+) : ViewModel() {
+    sealed interface Event {
+        data class ShowMessage(val message: String) : Event
+    }
+
+    private val gamesById = repository.getGameList().associateBy { it.id }
+    private val coroutineScope: CoroutineScope
+        get() = scope ?: viewModelScope
+
+    private val _uiState = MutableStateFlow(RoomUiState())
+    val uiState: StateFlow<RoomUiState> = _uiState.asStateFlow()
+
+    private val _events = MutableSharedFlow<Event>(replay = 0)
+    val events: SharedFlow<Event> = _events.asSharedFlow()
+
+    private var currentPlayerId: String? = null
+    private var roomObserverJob: Job? = null
+
+    fun createRoom(gameId: String, playerName: String) {
+        runRoomAction {
+            val room = repository.createRoom(gameId = gameId, playerName = playerName)
+            currentPlayerId = room.players.firstOrNull { it.isHost }?.id
+            bindRoom(room)
+        }
+    }
+
+    fun joinRoom(roomId: String, playerName: String) {
+        runRoomAction {
+            val room = repository.joinRoom(roomId = roomId, playerName = playerName)
+            currentPlayerId = room.players.lastOrNull()?.id
+            bindRoom(room)
+        }
+    }
+
+    fun setReady(isReady: Boolean) {
+        val roomId = uiState.value.roomId
+        val playerId = currentPlayerId ?: return
+        runRoomAction {
+            updateState(repository.setReady(roomId = roomId, playerId = playerId, isReady = isReady))
+        }
+    }
+
+    fun toggleAutoContinue(enabled: Boolean) {
+        val roomId = uiState.value.roomId
+        val playerId = currentPlayerId ?: return
+        runRoomAction {
+            updateState(repository.setAutoContinue(roomId = roomId, playerId = playerId, enabled = enabled))
+        }
+    }
+
+    fun startMatch() {
+        val roomId = uiState.value.roomId
+        val playerId = currentPlayerId ?: return
+        runRoomAction {
+            updateState(repository.startMatch(roomId = roomId, playerId = playerId))
+        }
+    }
+
+    private fun bindRoom(room: Room) {
+        updateState(room)
+        roomObserverJob?.cancel()
+        roomObserverJob = coroutineScope.launch {
+            repository.observeRoom(room.roomId).collectLatest { observedRoom ->
+                updateState(observedRoom)
+            }
+        }
+    }
+
+    private fun updateState(room: Room) {
+        val currentPlayer = room.players.firstOrNull { it.id == currentPlayerId }
+        val isCurrentUserHost = currentPlayer?.isHost == true
+        val canStart = isCurrentUserHost && room.players.size == 2 && room.players.all { it.isReady }
+
+        _uiState.update {
+            RoomUiState(
+                roomId = room.roomId,
+                gameId = room.gameId,
+                gameName = gamesById[room.gameId]?.name.orEmpty(),
+                status = room.status,
+                players = room.players,
+                autoContinueEnabled = room.autoContinueEnabled,
+                currentMatchId = room.currentMatchId,
+                lastMatchSummary = room.lastMatchSummary,
+                canStart = canStart,
+                isCurrentUserHost = isCurrentUserHost,
+            )
+        }
+    }
+
+    private fun runRoomAction(action: () -> Unit) {
+        try {
+            action()
+        } catch (error: IllegalArgumentException) {
+            emitMessage(error.message)
+        } catch (error: IllegalStateException) {
+            emitMessage(error.message)
+        }
+    }
+
+    private fun emitMessage(message: String?) {
+        val text = message ?: return
+        coroutineScope.launch {
+            _events.emit(Event.ShowMessage(text))
+        }
+    }
+}
