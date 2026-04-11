@@ -41,16 +41,23 @@ class RoomViewModel(
     fun createRoom(gameId: String, playerName: String) {
         runRoomAction {
             val room = repository.createRoom(gameId = gameId, playerName = playerName)
-            currentPlayerId = room.players.firstOrNull { it.isHost }?.id
-            bindRoom(room)
+            bindRoom(roomId = room.roomId, playerId = room.players.first { it.isHost }.id)
         }
     }
 
     fun joinRoom(roomId: String, playerName: String) {
         runRoomAction {
             val room = repository.joinRoom(roomId = roomId, playerName = playerName)
-            currentPlayerId = room.players.lastOrNull()?.id
-            bindRoom(room)
+            bindRoom(roomId = room.roomId, playerId = room.players.last().id)
+        }
+    }
+
+    fun bindRoom(roomId: String, playerId: String) {
+        runRoomAction {
+            val room = repository.getRoom(roomId)
+            check(room.players.any { it.id == playerId }) { "Player not found: $playerId" }
+            currentPlayerId = playerId
+            observeRoom(room)
         }
     }
 
@@ -78,7 +85,7 @@ class RoomViewModel(
         }
     }
 
-    private fun bindRoom(room: Room) {
+    private fun observeRoom(room: Room) {
         updateState(room)
         roomObserverJob?.cancel()
         roomObserverJob = coroutineScope.launch {
@@ -91,7 +98,11 @@ class RoomViewModel(
     private fun updateState(room: Room) {
         val currentPlayer = room.players.firstOrNull { it.id == currentPlayerId }
         val isCurrentUserHost = currentPlayer?.isHost == true
-        val canStart = isCurrentUserHost && room.players.size == 2 && room.players.all { it.isReady }
+        val canStart = isCurrentUserHost &&
+            room.status == com.mumu.game.domain.model.RoomStatus.READY &&
+            room.players.size == 2 &&
+            room.players.all { it.isReady } &&
+            room.currentMatchId == null
 
         _uiState.update {
             RoomUiState(
@@ -102,9 +113,11 @@ class RoomViewModel(
                 players = room.players,
                 autoContinueEnabled = room.autoContinueEnabled,
                 currentMatchId = room.currentMatchId,
+                currentMatch = room.currentMatch,
                 lastMatchSummary = room.lastMatchSummary,
                 canStart = canStart,
                 isCurrentUserHost = isCurrentUserHost,
+                message = null,
             )
         }
     }
@@ -121,6 +134,7 @@ class RoomViewModel(
 
     private fun emitMessage(message: String?) {
         val text = message ?: return
+        _uiState.update { it.copy(message = text) }
         coroutineScope.launch {
             _events.emit(Event.ShowMessage(text))
         }

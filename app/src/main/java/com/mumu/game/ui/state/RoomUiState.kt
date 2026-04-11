@@ -12,7 +12,9 @@ data class RoomUiState(
     val players: List<Player> = emptyList(),
     val autoContinueEnabled: Boolean = true,
     val currentMatchId: String? = null,
+    val currentMatch: MatchSession? = null,
     val lastMatchSummary: MatchSession? = null,
     val canStart: Boolean = false,
     val isCurrentUserHost: Boolean = false,
+    val message: String? = null,
 )

@@ -9,6 +9,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -76,6 +78,27 @@ class RoomViewModelTest {
         assertFalse(guestViewModel.uiState.value.canStart)
         hostScope.cancel()
         guestScope.cancel()
+    }
+
+    @Test
+    fun bindRoom_rehydratesExistingRoomForCurrentPlayer() = runBlocking {
+        val createdRoom = repository.createRoom(gameId = "dice", playerName = "Host")
+        val joinedRoom = repository.joinRoom(roomId = createdRoom.roomId, playerName = "Guest")
+        val hostId = joinedRoom.players.first { it.isHost }.id
+        repository.setReady(createdRoom.roomId, joinedRoom.players[0].id, true)
+        repository.setReady(createdRoom.roomId, joinedRoom.players[1].id, true)
+        repository.startMatch(createdRoom.roomId, hostId)
+
+        val scope = testScope()
+        val viewModel = RoomViewModel(repository = repository, scope = scope)
+
+        viewModel.bindRoom(roomId = createdRoom.roomId, playerId = hostId)
+
+        assertEquals(createdRoom.roomId, viewModel.uiState.value.roomId)
+        assertTrue(viewModel.uiState.value.isCurrentUserHost)
+        assertFalse(viewModel.uiState.value.canStart)
+        assertNotNull(viewModel.uiState.value.currentMatch)
+        scope.cancel()
     }
 
     private fun testScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

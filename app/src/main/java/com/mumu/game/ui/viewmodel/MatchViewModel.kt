@@ -38,15 +38,17 @@ class MatchViewModel(
     private var roomObserverJob: Job? = null
 
     fun bindRoom(roomId: String) {
-        this.roomId = roomId
-        roomObserverJob?.cancel()
-        roomObserverJob = coroutineScope.launch {
-            repository.observeRoom(roomId).collectLatest { room ->
-                updateState(room)
-            }
-        }
         runAction {
-            updateState(repository.getRoom(roomId))
+            val room = repository.getRoom(roomId)
+            val roomFlow = repository.observeRoom(roomId)
+            this.roomId = roomId
+            updateState(room)
+            roomObserverJob?.cancel()
+            roomObserverJob = coroutineScope.launch {
+                roomFlow.collectLatest { observedRoom ->
+                    updateState(observedRoom)
+                }
+            }
         }
     }
 
