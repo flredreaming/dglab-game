@@ -17,9 +17,9 @@ interface GameRepository {
 
     fun setReady(roomId: String, playerId: String, isReady: Boolean): Room
 
-    fun setAutoContinue(roomId: String, enabled: Boolean): Room
+    fun setAutoContinue(roomId: String, playerId: String, enabled: Boolean): Room
 
-    fun startMatch(roomId: String): Room
+    fun startMatch(roomId: String, playerId: String): Room
 
     fun confirmNextRound(roomId: String, playerId: String): Room
 

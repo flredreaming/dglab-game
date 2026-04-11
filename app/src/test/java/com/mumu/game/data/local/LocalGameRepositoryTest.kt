@@ -64,13 +64,14 @@ class LocalGameRepositoryTest {
     @Test
     fun startMatch_requiresBothPlayersReady() {
         val roomId = createReadyRoom(setGuestReady = false)
+        val room = repository.getRoom(roomId)
 
         assertThrows(IllegalStateException::class.java) {
-            repository.startMatch(roomId)
+            repository.startMatch(roomId, room.players[0].id)
         }
 
         val readyRoom = repository.setReady(roomId, repository.getRoom(roomId).players[1].id, true)
-        val startedRoom = repository.startMatch(roomId)
+        val startedRoom = repository.startMatch(roomId, readyRoom.players.first { it.isHost }.id)
 
         assertEquals(RoomStatus.READY, readyRoom.status)
         assertEquals(RoomStatus.PLAYING, startedRoom.status)
@@ -81,17 +82,38 @@ class LocalGameRepositoryTest {
     @Test
     fun setAutoContinue_rejectsPlayingState() {
         val roomId = createStartedRoom()
+        val hostId = repository.getRoom(roomId).players.first { it.isHost }.id
 
         assertThrows(IllegalStateException::class.java) {
-            repository.setAutoContinue(roomId, false)
+            repository.setAutoContinue(roomId, hostId, false)
+        }
+    }
+
+    @Test
+    fun hostOnlyActions_requireHostPlayer() {
+        val roomId = createReadyRoom(setGuestReady = true)
+        val room = repository.getRoom(roomId)
+        val guestId = room.players.first { !it.isHost }.id
+        val hostId = room.players.first { it.isHost }.id
+
+        assertThrows(IllegalStateException::class.java) {
+            repository.startMatch(roomId, guestId)
+        }
+
+        val lobbyRoom = repository.setAutoContinue(roomId, hostId, false)
+
+        assertFalse(lobbyRoom.autoContinueEnabled)
+        assertThrows(IllegalStateException::class.java) {
+            repository.setAutoContinue(roomId, guestId, true)
         }
     }
 
     @Test
     fun confirmNextRound_waitsForBothPlayersWhenAutoContinueDisabled() {
         val roomId = createReadyRoom(setGuestReady = true)
-        repository.setAutoContinue(roomId, false)
-        repository.startMatch(roomId)
+        val hostId = repository.getRoom(roomId).players.first { it.isHost }.id
+        repository.setAutoContinue(roomId, hostId, false)
+        repository.startMatch(roomId, hostId)
 
         val afterRound = repository.playNextRound(roomId)
         val afterFirstConfirmation = repository.confirmNextRound(roomId, afterRound.players[0].id)
@@ -121,8 +143,9 @@ class LocalGameRepositoryTest {
     @Test
     fun startMatch_andRoundProgress_exposeLiveMatchSessionOnRoom() {
         val roomId = createReadyRoom(setGuestReady = true)
+        val hostId = repository.getRoom(roomId).players.first { it.isHost }.id
 
-        val startedRoom = repository.startMatch(roomId)
+        val startedRoom = repository.startMatch(roomId, hostId)
 
         assertNotNull(startedRoom.currentMatch)
         assertEquals(startedRoom.currentMatchId, startedRoom.currentMatch?.matchId)
@@ -156,12 +179,13 @@ class LocalGameRepositoryTest {
     @Test
     fun startMatch_requiresExplicitResetAfterFinishedMatch() {
         val roomId = createStartedRoom()
+        val hostId = repository.getRoom(roomId).players.first { it.isHost }.id
 
         val finishedRoom = playMatchToCompletion(roomId)
 
         assertEquals(RoomStatus.FINISHED, finishedRoom.status)
         assertThrows(IllegalStateException::class.java) {
-            repository.startMatch(roomId)
+            repository.startMatch(roomId, hostId)
         }
     }
 
@@ -203,7 +227,7 @@ class LocalGameRepositoryTest {
         assertNull(finishedRoom.currentMatchId)
         assertTrue(finishedRoom.autoContinueEnabled)
         assertTrue(finishedRoom.players.all { !it.continueConfirmed })
-        assertEquals(RoomStatus.WAITING, resetRoom.status)
+        assertEquals(RoomStatus.READY, resetRoom.status)
         assertTrue(resetRoom.players.all { !it.isReady && !it.continueConfirmed })
         assertNull(resetRoom.currentMatchId)
         assertNull(resetRoom.currentMatch)
@@ -231,7 +255,8 @@ class LocalGameRepositoryTest {
 
     private fun createStartedRoom(): String {
         val roomId = createReadyRoom(setGuestReady = true)
-        repository.startMatch(roomId)
+        val hostId = repository.getRoom(roomId).players.first { it.isHost }.id
+        repository.startMatch(roomId, hostId)
         return roomId
     }
 

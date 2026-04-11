@@ -101,14 +101,16 @@ class LocalGameRepository(
         )
     }
 
-    override fun setAutoContinue(roomId: String, enabled: Boolean): Room = synchronized(lock) {
+    override fun setAutoContinue(roomId: String, playerId: String, enabled: Boolean): Room = synchronized(lock) {
         val room = requireRoom(roomId)
+        requireHost(room, playerId)
         check(room.status != RoomStatus.PLAYING) { "Auto-continue cannot change during active gameplay" }
         updateRoom(roomId, room.copy(autoContinueEnabled = enabled))
     }
 
-    override fun startMatch(roomId: String): Room = synchronized(lock) {
+    override fun startMatch(roomId: String, playerId: String): Room = synchronized(lock) {
         val room = requireRoom(roomId)
+        requireHost(room, playerId)
         check(room.status == RoomStatus.READY) { "Room is not ready to start" }
         check(room.players.size == 2) { "Two players are required" }
         check(room.players.all(Player::isReady)) { "Both players must be ready" }
@@ -175,26 +177,8 @@ class LocalGameRepository(
         val rounds = match.rounds + round
 
         if (rounds.size == TOTAL_ROUNDS) {
-            matches.remove(roomId)
-            val summary = MatchSession(
-                matchId = match.matchId,
-                roomId = roomId,
-                currentRound = TOTAL_ROUNDS,
-                totalRounds = TOTAL_ROUNDS,
-                rounds = rounds,
-                status = RoomStatus.FINISHED,
-                finalResult = decideFinalResult(rounds),
-            )
-            return@synchronized updateRoom(
-                roomId = roomId,
-                room = room.copy(
-                    status = RoomStatus.FINISHED,
-                    currentMatchId = null,
-                    currentMatch = null,
-                    lastMatchSummary = summary,
-                    players = room.players.map { it.copy(continueConfirmed = false) },
-                ),
-            )
+            matches[roomId] = match.copy(rounds = rounds)
+            return@synchronized finishMatch(roomId)
         }
 
         matches[roomId] = match.copy(rounds = rounds)
@@ -245,12 +229,14 @@ class LocalGameRepository(
 
     override fun resetRoomForNextMatch(roomId: String): Room = synchronized(lock) {
         val room = requireRoom(roomId)
+        check(room.status == RoomStatus.FINISHED) { "Only finished rooms can reset for the next match" }
         matches.remove(roomId)
+        val nextStatus = if (room.players.size == 2) RoomStatus.READY else RoomStatus.WAITING
 
         updateRoom(
             roomId = roomId,
             room = room.copy(
-                status = RoomStatus.WAITING,
+                status = nextStatus,
                 currentMatchId = null,
                 currentMatch = null,
                 players = room.players.map {
@@ -273,6 +259,11 @@ class LocalGameRepository(
 
     private fun requireMatch(roomId: String): MatchState {
         return matches[roomId] ?: error("Match not found for room: $roomId")
+    }
+
+    private fun requireHost(room: Room, playerId: String) {
+        val player = room.players.firstOrNull { it.id == playerId } ?: error("Player not found: $playerId")
+        check(player.isHost) { "Only the host can perform this action" }
     }
 
     private fun updateRoom(roomId: String, room: Room): Room {
