@@ -81,6 +81,9 @@ class LocalGameRepository(
 
     override fun setReady(roomId: String, playerId: String, isReady: Boolean): Room = synchronized(lock) {
         val room = requireRoom(roomId)
+        check(room.status == RoomStatus.WAITING || room.status == RoomStatus.READY) {
+            "Ready state can only change while waiting in the lobby"
+        }
         val updatedPlayers = room.players.updatePlayer(playerId) { copy(isReady = isReady) }
         val nextStatus = if (updatedPlayers.size == 2 && updatedPlayers.all(Player::isReady)) {
             RoomStatus.READY
@@ -104,6 +107,7 @@ class LocalGameRepository(
 
     override fun startMatch(roomId: String): Room = synchronized(lock) {
         val room = requireRoom(roomId)
+        check(room.status == RoomStatus.READY) { "Room is not ready to start" }
         check(room.players.size == 2) { "Two players are required" }
         check(room.players.all(Player::isReady)) { "Both players must be ready" }
         check(room.currentMatchId == null) { "Match already started" }

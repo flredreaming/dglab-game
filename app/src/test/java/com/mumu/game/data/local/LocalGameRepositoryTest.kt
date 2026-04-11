@@ -93,6 +93,38 @@ class LocalGameRepositoryTest {
     }
 
     @Test
+    fun setReady_rejectsChangesOutsideLobbyLifecycle() {
+        val activeRoomId = createStartedRoom()
+
+        assertThrows(IllegalStateException::class.java) {
+            repository.setReady(activeRoomId, repository.getRoom(activeRoomId).players[0].id, false)
+        }
+
+        repository.playNextRound(activeRoomId)
+        repository.playNextRound(activeRoomId)
+        val finishedRoom = repository.playNextRound(activeRoomId)
+
+        assertEquals(RoomStatus.FINISHED, finishedRoom.status)
+        assertThrows(IllegalStateException::class.java) {
+            repository.setReady(activeRoomId, finishedRoom.players[0].id, true)
+        }
+    }
+
+    @Test
+    fun startMatch_requiresExplicitResetAfterFinishedMatch() {
+        val roomId = createStartedRoom()
+
+        repository.playNextRound(roomId)
+        repository.playNextRound(roomId)
+        val finishedRoom = repository.playNextRound(roomId)
+
+        assertEquals(RoomStatus.FINISHED, finishedRoom.status)
+        assertThrows(IllegalStateException::class.java) {
+            repository.startMatch(roomId)
+        }
+    }
+
+    @Test
     fun playThreeRounds_producesFinalResult() {
         val roomId = createStartedRoom()
 
