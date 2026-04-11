@@ -221,7 +221,7 @@ class LocalGameRepository(
         val summary = MatchSession(
             matchId = match.matchId,
             roomId = roomId,
-            currentRound = (match.rounds.size + 1).coerceAtMost(TOTAL_ROUNDS),
+            currentRound = match.rounds.size,
             totalRounds = TOTAL_ROUNDS,
             rounds = match.rounds,
             status = RoomStatus.FINISHED,
@@ -235,6 +235,7 @@ class LocalGameRepository(
                 currentMatchId = null,
                 currentMatch = null,
                 lastMatchSummary = summary,
+                players = room.players.map { it.copy(continueConfirmed = false) },
             ),
         )
     }
