@@ -7,5 +7,6 @@ data class Room(
     val players: List<Player> = emptyList(),
     val autoContinueEnabled: Boolean = true,
     val currentMatchId: String? = null,
+    val currentMatch: MatchSession? = null,
     val lastMatchSummary: MatchSession? = null,
 )

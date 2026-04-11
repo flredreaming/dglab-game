@@ -120,6 +120,14 @@ class LocalGameRepository(
             room = room.copy(
                 status = RoomStatus.PLAYING,
                 currentMatchId = matchId,
+                currentMatch = MatchSession(
+                    matchId = matchId,
+                    roomId = roomId,
+                    currentRound = 0,
+                    totalRounds = TOTAL_ROUNDS,
+                    rounds = emptyList(),
+                    status = RoomStatus.PLAYING,
+                ),
                 lastMatchSummary = null,
                 players = room.players.map { it.copy(continueConfirmed = false) },
             ),
@@ -142,6 +150,7 @@ class LocalGameRepository(
             roomId = roomId,
             room = room.copy(
                 status = RoomStatus.PLAYING,
+                currentMatch = room.currentMatch?.copy(status = RoomStatus.PLAYING),
                 players = updatedPlayers.map { it.copy(continueConfirmed = false) },
             ),
         )
@@ -179,6 +188,7 @@ class LocalGameRepository(
                 room = room.copy(
                     status = RoomStatus.FINISHED,
                     currentMatchId = null,
+                    currentMatch = null,
                     lastMatchSummary = summary,
                     players = room.players.map { it.copy(continueConfirmed = false) },
                 ),
@@ -186,11 +196,18 @@ class LocalGameRepository(
         }
 
         matches[roomId] = match.copy(rounds = rounds)
-        val nextStatus = if (room.autoContinueEnabled) RoomStatus.PLAYING else RoomStatus.ROUND_CONFIRMING
         updateRoom(
             roomId = roomId,
             room = room.copy(
-                status = nextStatus,
+                status = RoomStatus.ROUND_CONFIRMING,
+                currentMatch = MatchSession(
+                    matchId = match.matchId,
+                    roomId = roomId,
+                    currentRound = rounds.size,
+                    totalRounds = TOTAL_ROUNDS,
+                    rounds = rounds,
+                    status = RoomStatus.ROUND_CONFIRMING,
+                ),
                 players = room.players.map { it.copy(continueConfirmed = false) },
             ),
         )
@@ -216,6 +233,7 @@ class LocalGameRepository(
             room = room.copy(
                 status = RoomStatus.FINISHED,
                 currentMatchId = null,
+                currentMatch = null,
                 lastMatchSummary = summary,
             ),
         )
@@ -230,7 +248,7 @@ class LocalGameRepository(
             room = room.copy(
                 status = RoomStatus.WAITING,
                 currentMatchId = null,
-                lastMatchSummary = null,
+                currentMatch = null,
                 players = room.players.map {
                     it.copy(
                         isReady = false,

@@ -93,6 +93,39 @@ class LocalGameRepositoryTest {
     }
 
     @Test
+    fun playNextRound_entersRoundConfirmingEvenWhenAutoContinueIsEnabled() {
+        val roomId = createStartedRoom()
+
+        val afterRound = repository.playNextRound(roomId)
+
+        assertTrue(afterRound.autoContinueEnabled)
+        assertEquals(RoomStatus.ROUND_CONFIRMING, afterRound.status)
+        assertNotNull(afterRound.currentMatch)
+        assertEquals(1, afterRound.currentMatch?.currentRound)
+        assertEquals(1, afterRound.currentMatch?.rounds?.size)
+        assertNull(afterRound.currentMatch?.finalResult)
+    }
+
+    @Test
+    fun startMatch_andRoundProgress_exposeLiveMatchSessionOnRoom() {
+        val roomId = createReadyRoom(setGuestReady = true)
+
+        val startedRoom = repository.startMatch(roomId)
+
+        assertNotNull(startedRoom.currentMatch)
+        assertEquals(startedRoom.currentMatchId, startedRoom.currentMatch?.matchId)
+        assertEquals(RoomStatus.PLAYING, startedRoom.currentMatch?.status)
+        assertEquals(0, startedRoom.currentMatch?.currentRound)
+        assertTrue(startedRoom.currentMatch?.rounds?.isEmpty() == true)
+
+        val afterRound = repository.playNextRound(roomId)
+
+        assertEquals(RoomStatus.ROUND_CONFIRMING, afterRound.currentMatch?.status)
+        assertEquals(1, afterRound.currentMatch?.currentRound)
+        assertEquals(1, afterRound.currentMatch?.rounds?.single()?.roundIndex)
+    }
+
+    @Test
     fun setReady_rejectsChangesOutsideLobbyLifecycle() {
         val activeRoomId = createStartedRoom()
 
@@ -100,9 +133,7 @@ class LocalGameRepositoryTest {
             repository.setReady(activeRoomId, repository.getRoom(activeRoomId).players[0].id, false)
         }
 
-        repository.playNextRound(activeRoomId)
-        repository.playNextRound(activeRoomId)
-        val finishedRoom = repository.playNextRound(activeRoomId)
+        val finishedRoom = playMatchToCompletion(activeRoomId)
 
         assertEquals(RoomStatus.FINISHED, finishedRoom.status)
         assertThrows(IllegalStateException::class.java) {
@@ -114,9 +145,7 @@ class LocalGameRepositoryTest {
     fun startMatch_requiresExplicitResetAfterFinishedMatch() {
         val roomId = createStartedRoom()
 
-        repository.playNextRound(roomId)
-        repository.playNextRound(roomId)
-        val finishedRoom = repository.playNextRound(roomId)
+        val finishedRoom = playMatchToCompletion(roomId)
 
         assertEquals(RoomStatus.FINISHED, finishedRoom.status)
         assertThrows(IllegalStateException::class.java) {
@@ -128,9 +157,7 @@ class LocalGameRepositoryTest {
     fun playThreeRounds_producesFinalResult() {
         val roomId = createStartedRoom()
 
-        repository.playNextRound(roomId)
-        repository.playNextRound(roomId)
-        val finishedRoom = repository.playNextRound(roomId)
+        val finishedRoom = playMatchToCompletion(roomId)
 
         assertEquals(RoomStatus.FINISHED, finishedRoom.status)
         assertNull(finishedRoom.currentMatchId)
@@ -159,7 +186,8 @@ class LocalGameRepositoryTest {
         assertEquals(RoomStatus.WAITING, resetRoom.status)
         assertTrue(resetRoom.players.all { !it.isReady && !it.continueConfirmed })
         assertNull(resetRoom.currentMatchId)
-        assertNull(resetRoom.lastMatchSummary)
+        assertNull(resetRoom.currentMatch)
+        assertEquals(finishedRoom.lastMatchSummary, resetRoom.lastMatchSummary)
         assertFalse(resetRoom.autoContinueEnabled)
     }
 
@@ -184,6 +212,15 @@ class LocalGameRepositoryTest {
         val roomId = createReadyRoom(setGuestReady = true)
         repository.startMatch(roomId)
         return roomId
+    }
+
+    private fun playMatchToCompletion(roomId: String): com.mumu.game.domain.model.Room {
+        repeat(2) {
+            val afterRound = repository.playNextRound(roomId)
+            repository.confirmNextRound(roomId, afterRound.players[0].id)
+            repository.confirmNextRound(roomId, afterRound.players[1].id)
+        }
+        return repository.playNextRound(roomId)
     }
 
     private fun createReadyRoom(setGuestReady: Boolean): String {
