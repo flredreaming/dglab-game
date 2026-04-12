@@ -10,7 +10,15 @@
 
 ---
 
-> 当前目录还不是标准 git 仓库，下面保留提交步骤是为了后续落地时的节奏参考；实际执行前如果 `git status` 失败，先初始化或跳过提交步骤。
+## Progress Snapshot
+
+- Completed: Task 1, Task 2, Task 3, Task 4, Task 6
+- Largely completed: Task 5
+- Verified on real device: app install, launcher start, and `MainActivitySmokeTest`
+- Delivered in Task 6: room flow, match flow, round-confirm flow, 15-second auto-continue countdown, and third-round confirmation before match end
+- Known remaining issue: QR bind page shell still has one placeholder behavior mismatch and should be cleaned up in a follow-up
+
+> 当前仓库已经完成初始化。下面保留提交步骤是为了继续分任务执行时复用。
 
 ## File Structure
 
@@ -165,11 +173,13 @@ interface GameRepository {
     fun createRoom(gameId: String, playerName: String): Room
     fun joinRoom(roomId: String, playerName: String): Room
     fun getRoom(roomId: String): Room
+    fun observeRoom(roomId: String): Flow<Room>
     fun setReady(roomId: String, playerId: String, isReady: Boolean): Room
-    fun setAutoContinue(roomId: String, enabled: Boolean): Room
-    fun startMatch(roomId: String): Room
+    fun setAutoContinue(roomId: String, playerId: String, enabled: Boolean): Room
+    fun startMatch(roomId: String, playerId: String): Room
     fun confirmNextRound(roomId: String, playerId: String): Room
     fun playNextRound(roomId: String): Room
+    fun finishMatch(roomId: String): Room
     fun resetRoomForNextMatch(roomId: String): Room
 }
 
@@ -300,6 +310,7 @@ data class RoomUiState(
     val autoContinueEnabled: Boolean = true,
     val canStart: Boolean = false,
     val isCurrentUserHost: Boolean = false,
+    val currentMatch: MatchSession? = null,
     val message: String? = null,
 )
 ```
@@ -441,7 +452,7 @@ Implement:
 Use the final match outcome only once per match.
 
 ```kotlin
-val finalResult = repository.getRoom(roomId).lastMatchSummary?.result ?: return
+val finalResult = repository.getRoom(roomId).lastMatchSummary?.finalResult ?: return
 qrActionController.dispatchMatchResult(roomId, finalResult)
 ```
 
