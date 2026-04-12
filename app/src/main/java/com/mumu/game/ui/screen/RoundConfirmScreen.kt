@@ -79,6 +79,10 @@ fun RoundConfirmScreen(
             )
         }
 
+        uiState.autoContinueSecondsRemaining?.let { secondsRemaining ->
+            Text(text = "自动继续倒计时: ${secondsRemaining} 秒")
+        }
+
         Button(onClick = onContinueClick, modifier = Modifier.fillMaxWidth()) {
             Text(text = "继续")
         }

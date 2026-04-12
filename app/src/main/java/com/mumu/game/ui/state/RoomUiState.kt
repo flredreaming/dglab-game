@@ -17,6 +17,7 @@ data class RoomUiState(
     val currentMatchId: String? = null,
     val currentMatch: MatchSession? = null,
     val lastMatchSummary: MatchSession? = null,
+    val autoContinueSecondsRemaining: Int? = null,
     val canStart: Boolean = false,
     val isCurrentUserHost: Boolean = false,
     val message: String? = null,

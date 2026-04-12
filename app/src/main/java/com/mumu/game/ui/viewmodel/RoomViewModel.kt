@@ -3,10 +3,12 @@ package com.mumu.game.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mumu.game.domain.model.Room
+import com.mumu.game.domain.model.RoomStatus
 import com.mumu.game.domain.repository.GameRepository
 import com.mumu.game.ui.state.RoomUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -20,6 +22,7 @@ import kotlinx.coroutines.launch
 class RoomViewModel(
     private val repository: GameRepository,
     private val scope: CoroutineScope? = null,
+    private val waitForNextCountdownSecond: suspend () -> Unit = { delay(1_000) },
 ) : ViewModel() {
     sealed interface Event {
         data class ShowMessage(val message: String) : Event
@@ -37,6 +40,9 @@ class RoomViewModel(
 
     private var currentPlayerId: String? = null
     private var roomObserverJob: Job? = null
+    private var autoContinueCountdownJob: Job? = null
+    private var countdownMatchId: String? = null
+    private var countdownRound: Int? = null
 
     fun createRoom(gameId: String, playerName: String) {
         runRoomAction {
@@ -126,10 +132,15 @@ class RoomViewModel(
         val currentPlayer = room.players.firstOrNull { it.id == currentPlayerId }
         val isCurrentUserHost = currentPlayer?.isHost == true
         val canStart = isCurrentUserHost &&
-            room.status == com.mumu.game.domain.model.RoomStatus.READY &&
+            room.status == RoomStatus.READY &&
             room.players.size == 2 &&
             room.players.all { it.isReady } &&
             room.currentMatchId == null
+        val countdownSecondsRemaining = if (shouldRunAutoContinueCountdown(room)) {
+            _uiState.value.autoContinueSecondsRemaining ?: AUTO_CONTINUE_SECONDS
+        } else {
+            null
+        }
 
         _uiState.update {
             RoomUiState(
@@ -145,10 +156,88 @@ class RoomViewModel(
                 currentMatchId = room.currentMatchId,
                 currentMatch = room.currentMatch,
                 lastMatchSummary = room.lastMatchSummary,
+                autoContinueSecondsRemaining = countdownSecondsRemaining,
                 canStart = canStart,
                 isCurrentUserHost = isCurrentUserHost,
                 message = null,
             )
+        }
+
+        syncAutoContinueCountdown(room)
+    }
+
+    private fun shouldRunAutoContinueCountdown(room: Room): Boolean {
+        val currentRound = room.currentMatch?.currentRound ?: return false
+        val totalRounds = room.currentMatch.totalRounds
+        return room.status == RoomStatus.ROUND_CONFIRMING &&
+            room.autoContinueEnabled &&
+            currentRound in 1 until totalRounds
+    }
+
+    private fun syncAutoContinueCountdown(room: Room) {
+        if (!shouldRunAutoContinueCountdown(room)) {
+            cancelAutoContinueCountdown()
+            return
+        }
+
+        val currentRound = room.currentMatch?.currentRound ?: return
+        if (
+            autoContinueCountdownJob?.isActive == true &&
+            countdownMatchId == room.currentMatchId &&
+            countdownRound == currentRound
+        ) {
+            return
+        }
+
+        cancelAutoContinueCountdown(clearState = false)
+        countdownMatchId = room.currentMatchId
+        countdownRound = currentRound
+        _uiState.update { it.copy(autoContinueSecondsRemaining = AUTO_CONTINUE_SECONDS) }
+        autoContinueCountdownJob = coroutineScope.launch {
+            for (secondsRemaining in AUTO_CONTINUE_SECONDS - 1 downTo 0) {
+                waitForNextCountdownSecond()
+                _uiState.update { currentState ->
+                    if (
+                        currentState.status != RoomStatus.ROUND_CONFIRMING ||
+                        !currentState.autoContinueEnabled ||
+                        currentState.currentMatch?.currentRound != countdownRound
+                    ) {
+                        currentState
+                    } else {
+                        currentState.copy(autoContinueSecondsRemaining = secondsRemaining)
+                    }
+                }
+                if (secondsRemaining == 0) {
+                    autoAdvanceRoundAfterTimeout()
+                }
+            }
+        }
+    }
+
+    private fun cancelAutoContinueCountdown(clearState: Boolean = true) {
+        autoContinueCountdownJob?.cancel()
+        autoContinueCountdownJob = null
+        countdownMatchId = null
+        countdownRound = null
+        if (clearState) {
+            _uiState.update { it.copy(autoContinueSecondsRemaining = null) }
+        }
+    }
+
+    private fun autoAdvanceRoundAfterTimeout() {
+        val roomId = uiState.value.roomId
+        if (roomId.isBlank()) return
+
+        runRoomAction {
+            var room = repository.getRoom(roomId)
+            if (!shouldRunAutoContinueCountdown(room)) return@runRoomAction
+
+            room.players
+                .filterNot { it.continueConfirmed }
+                .forEach { player ->
+                    room = repository.confirmNextRound(roomId = roomId, playerId = player.id)
+                }
+            updateState(room)
         }
     }
 
@@ -168,5 +257,9 @@ class RoomViewModel(
         coroutineScope.launch {
             _events.emit(Event.ShowMessage(text))
         }
+    }
+
+    private companion object {
+        const val AUTO_CONTINUE_SECONDS = 15
     }
 }

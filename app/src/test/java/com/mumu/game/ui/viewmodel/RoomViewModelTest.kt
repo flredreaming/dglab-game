@@ -3,6 +3,7 @@ package com.mumu.game.ui.viewmodel
 import com.mumu.game.data.local.LocalGameRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -129,6 +130,70 @@ class RoomViewModelTest {
         assertTrue(hostViewModel.uiState.value.players.all { !it.continueConfirmed })
         hostScope.cancel()
         guestScope.cancel()
+    }
+
+    @Test
+    fun roundConfirming_withAutoContinue_countsDownAndAdvancesOnTimeout() = runBlocking {
+        val delays = Channel<Unit>(capacity = Channel.UNLIMITED)
+        val createdRoom = repository.createRoom(gameId = "dice", playerName = "Host")
+        val joinedRoom = repository.joinRoom(roomId = createdRoom.roomId, playerName = "Guest")
+        val hostId = joinedRoom.players.first { it.isHost }.id
+        val guestId = joinedRoom.players.first { !it.isHost }.id
+        repository.setReady(createdRoom.roomId, hostId, true)
+        repository.setReady(createdRoom.roomId, guestId, true)
+        repository.setAutoContinue(createdRoom.roomId, hostId, true)
+        repository.startMatch(createdRoom.roomId, hostId)
+        repository.playNextRound(createdRoom.roomId)
+
+        val scope = testScope()
+        val viewModel = RoomViewModel(
+            repository = repository,
+            scope = scope,
+            waitForNextCountdownSecond = { delays.receive() },
+        )
+
+        viewModel.bindRoom(createdRoom.roomId, hostId)
+
+        assertEquals(15, viewModel.uiState.value.autoContinueSecondsRemaining)
+        repeat(15) { delays.send(Unit) }
+
+        assertEquals(com.mumu.game.domain.model.RoomStatus.PLAYING, viewModel.uiState.value.status)
+        assertEquals(null, viewModel.uiState.value.autoContinueSecondsRemaining)
+        assertTrue(viewModel.uiState.value.players.all { !it.continueConfirmed })
+        scope.cancel()
+    }
+
+    @Test
+    fun toggleAutoContinueOffDuringRoundConfirming_cancelsCountdown() = runBlocking {
+        val delays = Channel<Unit>(capacity = Channel.UNLIMITED)
+        val createdRoom = repository.createRoom(gameId = "dice", playerName = "Host")
+        val joinedRoom = repository.joinRoom(roomId = createdRoom.roomId, playerName = "Guest")
+        val hostId = joinedRoom.players.first { it.isHost }.id
+        val guestId = joinedRoom.players.first { !it.isHost }.id
+        repository.setReady(createdRoom.roomId, hostId, true)
+        repository.setReady(createdRoom.roomId, guestId, true)
+        repository.setAutoContinue(createdRoom.roomId, hostId, true)
+        repository.startMatch(createdRoom.roomId, hostId)
+        repository.playNextRound(createdRoom.roomId)
+
+        val scope = testScope()
+        val viewModel = RoomViewModel(
+            repository = repository,
+            scope = scope,
+            waitForNextCountdownSecond = { delays.receive() },
+        )
+
+        viewModel.bindRoom(createdRoom.roomId, hostId)
+        delays.send(Unit)
+        assertEquals(14, viewModel.uiState.value.autoContinueSecondsRemaining)
+
+        viewModel.toggleAutoContinue(enabled = false)
+        repeat(20) { delays.send(Unit) }
+
+        assertEquals(com.mumu.game.domain.model.RoomStatus.ROUND_CONFIRMING, viewModel.uiState.value.status)
+        assertEquals(null, viewModel.uiState.value.autoContinueSecondsRemaining)
+        assertTrue(viewModel.uiState.value.players.all { !it.continueConfirmed })
+        scope.cancel()
     }
 
     private fun testScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
