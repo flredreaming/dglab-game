@@ -101,5 +101,35 @@ class RoomViewModelTest {
         scope.cancel()
     }
 
+    @Test
+    fun confirmNextRound_returnsRoomToPlayingAfterBothPlayersConfirm() = runBlocking {
+        val createdRoom = repository.createRoom(gameId = "dice", playerName = "Host")
+        val joinedRoom = repository.joinRoom(roomId = createdRoom.roomId, playerName = "Guest")
+        val hostId = joinedRoom.players.first { it.isHost }.id
+        val guestId = joinedRoom.players.first { !it.isHost }.id
+        repository.setReady(createdRoom.roomId, hostId, true)
+        repository.setReady(createdRoom.roomId, guestId, true)
+        repository.setAutoContinue(createdRoom.roomId, hostId, false)
+        repository.startMatch(createdRoom.roomId, hostId)
+        repository.playNextRound(createdRoom.roomId)
+
+        val hostScope = testScope()
+        val hostViewModel = RoomViewModel(repository = repository, scope = hostScope)
+        hostViewModel.bindRoom(createdRoom.roomId, hostId)
+
+        val guestScope = testScope()
+        val guestViewModel = RoomViewModel(repository = repository, scope = guestScope)
+        guestViewModel.bindRoom(createdRoom.roomId, guestId)
+
+        hostViewModel.confirmNextRound()
+        guestViewModel.confirmNextRound()
+
+        assertEquals("ROUND_CONFIRMING should clear after the second confirmation", true, hostViewModel.uiState.value.status != com.mumu.game.domain.model.RoomStatus.ROUND_CONFIRMING)
+        assertEquals(com.mumu.game.domain.model.RoomStatus.PLAYING, hostViewModel.uiState.value.status)
+        assertTrue(hostViewModel.uiState.value.players.all { !it.continueConfirmed })
+        hostScope.cancel()
+        guestScope.cancel()
+    }
+
     private fun testScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 }

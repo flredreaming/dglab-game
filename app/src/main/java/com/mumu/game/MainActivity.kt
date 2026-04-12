@@ -4,8 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.navigation.compose.rememberNavController
+import com.mumu.game.navigation.AppNavHost
 import androidx.compose.ui.tooling.preview.Preview
 import com.mumu.game.ui.theme.GameTheme
 
@@ -23,7 +24,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppRoot() {
-    Text(text = "Mini game collection")
+    val navController = rememberNavController()
+    AppNavHost(navController = navController)
 }
 
 @Preview(showBackground = true)

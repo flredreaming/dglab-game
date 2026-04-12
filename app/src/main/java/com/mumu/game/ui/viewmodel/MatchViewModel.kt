@@ -38,6 +38,9 @@ class MatchViewModel(
     private var roomObserverJob: Job? = null
 
     fun bindRoom(roomId: String) {
+        if (this.roomId == roomId && roomObserverJob != null) {
+            return
+        }
         runAction {
             val room = repository.getRoom(roomId)
             val roomFlow = repository.observeRoom(roomId)

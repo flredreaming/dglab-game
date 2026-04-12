@@ -40,7 +40,19 @@ fun MatchScreen(
         Text(text = "第 ${uiState.currentRound} / ${uiState.totalRounds} 回合")
         Text(text = "状态: ${uiState.status.name}")
 
-        Button(onClick = onPlayRoundClick, modifier = Modifier.fillMaxWidth()) {
+        if (uiState.rounds.isEmpty()) {
+            Text(text = "等待回合开始")
+        } else {
+            uiState.rounds.forEach { round ->
+                Text(text = "第 ${round.roundIndex} 回合: ${round.playerOneResult.name} / ${round.playerTwoResult.name}")
+            }
+        }
+
+        Button(
+            onClick = onPlayRoundClick,
+            enabled = uiState.status == RoomStatus.PLAYING && uiState.currentRound < uiState.totalRounds,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Text(text = "进行下一回合")
         }
 

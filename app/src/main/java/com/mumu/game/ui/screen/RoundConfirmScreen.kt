@@ -24,6 +24,7 @@ import com.mumu.game.ui.theme.GameTheme
 fun RoundConfirmScreen(
     uiState: RoomUiState,
     onBack: () -> Unit,
+    onPlayerSelected: (String) -> Unit,
     onContinueClick: () -> Unit,
     onAutoContinueChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -41,6 +42,31 @@ fun RoundConfirmScreen(
         Text(text = "回合确认", style = MaterialTheme.typography.headlineSmall)
         Text(text = "房间 ID: ${uiState.roomId}")
         Text(text = "状态: ${uiState.status.name}")
+        Text(text = "当前操作玩家: ${uiState.currentPlayerName.ifBlank { "未选择" }}")
+
+        uiState.currentMatch?.rounds?.lastOrNull()?.let { round ->
+            Text(text = "第 ${round.roundIndex} 回合结果")
+            Text(text = "玩家 1: ${round.playerOneValue} (${round.playerOneResult.name})")
+            Text(text = "玩家 2: ${round.playerTwoValue} (${round.playerTwoResult.name})")
+        }
+
+        uiState.players.forEach { player ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                TextButton(onClick = { onPlayerSelected(player.id) }) {
+                    Text(text = player.name)
+                }
+                Text(
+                    text = buildString {
+                        if (player.isHost) append("房主 ")
+                        append(if (player.continueConfirmed) "已确认" else "等待确认")
+                        if (uiState.currentPlayerId == player.id) append(" 当前")
+                    }
+                )
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -71,9 +97,12 @@ private fun RoundConfirmScreenPreview() {
                     Player(id = "1", name = "Host", isHost = true, continueConfirmed = true),
                     Player(id = "2", name = "Guest", isHost = false, continueConfirmed = false),
                 ),
+                currentPlayerId = "1",
+                currentPlayerName = "Host",
                 autoContinueEnabled = true,
             ),
             onBack = {},
+            onPlayerSelected = {},
             onContinueClick = {},
             onAutoContinueChange = {},
         )

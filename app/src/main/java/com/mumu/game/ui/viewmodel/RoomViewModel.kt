@@ -69,6 +69,17 @@ class RoomViewModel(
         }
     }
 
+    fun selectPlayer(playerId: String) {
+        val roomId = uiState.value.roomId
+        if (roomId.isBlank()) return
+        runRoomAction {
+            val room = repository.getRoom(roomId)
+            check(room.players.any { it.id == playerId }) { "Player not found: $playerId" }
+            currentPlayerId = playerId
+            updateState(room)
+        }
+    }
+
     fun toggleAutoContinue(enabled: Boolean) {
         val roomId = uiState.value.roomId
         val playerId = currentPlayerId ?: return
@@ -82,6 +93,22 @@ class RoomViewModel(
         val playerId = currentPlayerId ?: return
         runRoomAction {
             updateState(repository.startMatch(roomId = roomId, playerId = playerId))
+        }
+    }
+
+    fun confirmNextRound() {
+        val roomId = uiState.value.roomId
+        val playerId = currentPlayerId ?: return
+        runRoomAction {
+            updateState(repository.confirmNextRound(roomId = roomId, playerId = playerId))
+        }
+    }
+
+    fun resetForNextMatch() {
+        val roomId = uiState.value.roomId
+        if (roomId.isBlank()) return
+        runRoomAction {
+            updateState(repository.resetRoomForNextMatch(roomId))
         }
     }
 
@@ -111,6 +138,9 @@ class RoomViewModel(
                 gameName = gamesById[room.gameId]?.name.orEmpty(),
                 status = room.status,
                 players = room.players,
+                currentPlayerId = currentPlayer?.id,
+                currentPlayerName = currentPlayer?.name.orEmpty(),
+                isCurrentPlayerReady = currentPlayer?.isReady == true,
                 autoContinueEnabled = room.autoContinueEnabled,
                 currentMatchId = room.currentMatchId,
                 currentMatch = room.currentMatch,

@@ -23,6 +23,7 @@ import com.mumu.game.ui.theme.GameTheme
 fun RoomScreen(
     uiState: RoomUiState,
     onBack: () -> Unit,
+    onPlayerSelected: (String) -> Unit,
     onReadyChange: (Boolean) -> Unit,
     onStartMatchClick: () -> Unit,
     onBindQrClick: () -> Unit,
@@ -42,13 +43,31 @@ fun RoomScreen(
         Text(text = "房间", style = MaterialTheme.typography.headlineSmall)
         Text(text = "房间 ID: ${uiState.roomId}")
         Text(text = "游戏: ${uiState.gameName.ifBlank { uiState.gameId }}")
+        Text(text = "当前操作玩家: ${uiState.currentPlayerName.ifBlank { "未选择" }}")
 
         uiState.players.forEach { player ->
-            Text(text = "${player.name} ${if (player.isReady) "已准备" else "未准备"}")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                TextButton(onClick = { onPlayerSelected(player.id) }) {
+                    Text(text = player.name)
+                }
+                Text(
+                    text = buildString {
+                        if (player.isHost) append("房主 ")
+                        append(if (player.isReady) "已准备" else "未准备")
+                        if (uiState.currentPlayerId == player.id) append(" 当前")
+                    }
+                )
+            }
         }
 
-        Button(onClick = { onReadyChange(true) }, modifier = Modifier.fillMaxWidth()) {
-            Text(text = "准备")
+        Button(
+            onClick = { onReadyChange(!uiState.isCurrentPlayerReady) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = if (uiState.isCurrentPlayerReady) "取消准备" else "准备")
         }
 
         Button(
@@ -61,6 +80,13 @@ fun RoomScreen(
 
         Button(onClick = onBindQrClick, modifier = Modifier.fillMaxWidth()) {
             Text(text = "绑定二维码")
+        }
+
+        uiState.lastMatchSummary?.let { summary ->
+            Text(text = "上局结果: ${summary.finalResult?.name ?: "-"}")
+            summary.rounds.forEach { round ->
+                Text(text = "第 ${round.roundIndex} 回合: ${round.playerOneResult.name} / ${round.playerTwoResult.name}")
+            }
         }
 
         Row(
@@ -89,11 +115,15 @@ private fun RoomScreenPreview() {
                     Player(id = "1", name = "Host", isHost = true, isReady = true),
                     Player(id = "2", name = "Guest", isHost = false, isReady = true),
                 ),
+                currentPlayerId = "1",
+                currentPlayerName = "Host",
+                isCurrentPlayerReady = true,
                 autoContinueEnabled = true,
                 canStart = true,
                 isCurrentUserHost = true,
             ),
             onBack = {},
+            onPlayerSelected = {},
             onReadyChange = {},
             onStartMatchClick = {},
             onBindQrClick = {},
