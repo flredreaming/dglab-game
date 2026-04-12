@@ -205,6 +205,31 @@ class LocalGameRepositoryTest {
     }
 
     @Test
+    fun thirdRound_requiresConfirmationBeforeMatchFinishes() {
+        val roomId = createStartedRoom()
+
+        repeat(2) {
+            val afterRound = repository.playNextRound(roomId)
+            repository.confirmNextRound(roomId, afterRound.players[0].id)
+            repository.confirmNextRound(roomId, afterRound.players[1].id)
+        }
+
+        val thirdRound = repository.playNextRound(roomId)
+
+        assertEquals(RoomStatus.ROUND_CONFIRMING, thirdRound.status)
+        assertEquals(3, thirdRound.currentMatch?.currentRound)
+        assertNull(thirdRound.lastMatchSummary)
+
+        val afterHostConfirm = repository.confirmNextRound(roomId, thirdRound.players[0].id)
+        assertEquals(RoomStatus.ROUND_CONFIRMING, afterHostConfirm.status)
+
+        val finishedRoom = repository.confirmNextRound(roomId, thirdRound.players[1].id)
+        assertEquals(RoomStatus.FINISHED, finishedRoom.status)
+        assertNotNull(finishedRoom.lastMatchSummary)
+        assertEquals(3, finishedRoom.lastMatchSummary?.rounds?.size)
+    }
+
+    @Test
     fun finishMatch_rejectsEarlyCompletionBeforeThreeRounds() {
         val roomId = createStartedRoom()
         val room = repository.getRoom(roomId)
@@ -266,7 +291,9 @@ class LocalGameRepositoryTest {
             repository.confirmNextRound(roomId, afterRound.players[0].id)
             repository.confirmNextRound(roomId, afterRound.players[1].id)
         }
-        return repository.playNextRound(roomId)
+        val finalRound = repository.playNextRound(roomId)
+        repository.confirmNextRound(roomId, finalRound.players[0].id)
+        return repository.confirmNextRound(roomId, finalRound.players[1].id)
     }
 
     private fun createReadyRoom(setGuestReady: Boolean): String {

@@ -185,6 +185,21 @@ fun AppNavHost(
                             launchSingleTop = true
                         }
                     }
+                    RoomStatus.FINISHED -> {
+                        val summary = gameRepository.getRoom(destination.roomId).lastMatchSummary ?: return@LaunchedEffect
+                        val finalResult = summary.finalResult ?: return@LaunchedEffect
+                        if (dispatchedMatchId != summary.matchId) {
+                            qrController.dispatchMatchResult(destination.roomId, finalResult)
+                            dispatchedMatchId = summary.matchId
+                        }
+                        roomViewModel.resetForNextMatch()
+                        navController.navigate(RoomDestination(roomId = destination.roomId)) {
+                            popUpTo<RoundConfirmDestination> {
+                                inclusive = true
+                            }
+                            launchSingleTop = true
+                        }
+                    }
                     RoomStatus.READY, RoomStatus.WAITING -> {
                         navController.navigate(RoomDestination(roomId = destination.roomId)) {
                             popUpTo<RoundConfirmDestination> {

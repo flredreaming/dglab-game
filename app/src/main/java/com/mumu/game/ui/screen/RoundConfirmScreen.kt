@@ -84,7 +84,8 @@ fun RoundConfirmScreen(
         }
 
         Button(onClick = onContinueClick, modifier = Modifier.fillMaxWidth()) {
-            Text(text = "继续")
+            val isFinalRound = uiState.currentMatch?.let { it.currentRound >= it.totalRounds } == true
+            Text(text = if (isFinalRound) "确认结果" else "继续")
         }
     }
 }

@@ -150,6 +150,14 @@ class LocalGameRepository(
             return@synchronized updateRoom(roomId, room.copy(players = updatedPlayers))
         }
 
+        val currentMatch = room.currentMatch
+        if (currentMatch != null && currentMatch.currentRound >= currentMatch.totalRounds) {
+            val roomReadyToFinish = room.copy(players = updatedPlayers.map { it.copy(continueConfirmed = false) })
+            return@synchronized updateRoom(roomId, roomReadyToFinish).let {
+                finishMatch(roomId)
+            }
+        }
+
         updateRoom(
             roomId = roomId,
             room = room.copy(
@@ -175,11 +183,6 @@ class LocalGameRepository(
             playerTwoResult = outcomeFor(playerTwoValue, playerOneValue),
         )
         val rounds = match.rounds + round
-
-        if (rounds.size == TOTAL_ROUNDS) {
-            matches[roomId] = match.copy(rounds = rounds)
-            return@synchronized finishMatch(roomId)
-        }
 
         matches[roomId] = match.copy(rounds = rounds)
         updateRoom(
