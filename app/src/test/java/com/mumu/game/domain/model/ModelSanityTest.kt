@@ -23,6 +23,7 @@ class ModelSanityTest {
 
         assertFalse(player.isReady)
         assertFalse(player.continueConfirmed)
+        assertNull(player.currentRoll)
     }
 
     @Test
@@ -35,7 +36,9 @@ class ModelSanityTest {
         assertEquals("ROOM1", room.roomId)
         assertEquals(RoomStatus.WAITING, room.status)
         assertTrue(room.players.isEmpty())
-        assertTrue(room.autoContinueEnabled)
+        assertTrue(room.config.autoContinueEnabled)
+        assertEquals(3, room.config.totalRounds)
+        assertFalse(room.config.playerRollEnabled)
         assertNull(room.currentMatchId)
         assertNull(room.lastMatchSummary)
     }
@@ -76,9 +79,9 @@ class ModelSanityTest {
     @Test
     fun gameRepository_exposesApprovedRoomAndMatchContract() {
         val observeRoom = GameRepository::class.java.getMethod("observeRoom", String::class.java)
-        val finishMatch = GameRepository::class.java.getMethod("finishMatch", String::class.java)
+        val finishMatch = GameRepository::class.java.getMethod("finishMatch", String::class.java, kotlin.coroutines.Continuation::class.java)
 
         assertEquals("Flow", observeRoom.returnType.simpleName)
-        assertEquals(Room::class.java, finishMatch.returnType)
+        assertEquals(Any::class.java, finishMatch.returnType)
     }
 }

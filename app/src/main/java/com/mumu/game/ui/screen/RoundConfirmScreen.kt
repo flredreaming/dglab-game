@@ -17,6 +17,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.mumu.game.domain.model.Player
 import com.mumu.game.domain.model.RoomStatus
+import com.mumu.game.ui.state.CurrentPlayerUiState
+import com.mumu.game.ui.state.RoomConfigUiState
 import com.mumu.game.ui.state.RoomUiState
 import com.mumu.game.ui.theme.GameTheme
 
@@ -42,7 +44,7 @@ fun RoundConfirmScreen(
         Text(text = "回合确认", style = MaterialTheme.typography.headlineSmall)
         Text(text = "房间 ID: ${uiState.roomId}")
         Text(text = "状态: ${uiState.status.name}")
-        Text(text = "当前操作玩家: ${uiState.currentPlayerName.ifBlank { "未选择" }}")
+        Text(text = "当前操作玩家: ${uiState.currentPlayer.name.ifBlank { "未选择" }}")
 
         uiState.currentMatch?.rounds?.lastOrNull()?.let { round ->
             Text(text = "第 ${round.roundIndex} 回合结果")
@@ -62,7 +64,7 @@ fun RoundConfirmScreen(
                     text = buildString {
                         if (player.isHost) append("房主 ")
                         append(if (player.continueConfirmed) "已确认" else "等待确认")
-                        if (uiState.currentPlayerId == player.id) append(" 当前")
+                        if (uiState.currentPlayer.id == player.id) append(" 当前")
                     }
                 )
             }
@@ -74,13 +76,14 @@ fun RoundConfirmScreen(
         ) {
             Text(text = "自动继续")
             Switch(
-                checked = uiState.autoContinueEnabled,
+                checked = uiState.config.autoContinueEnabled,
+                enabled = uiState.config.canEdit,
                 onCheckedChange = onAutoContinueChange,
             )
         }
 
         uiState.autoContinueSecondsRemaining?.let { secondsRemaining ->
-            Text(text = "自动继续倒计时: ${secondsRemaining} 秒")
+            Text(text = "自动继续倒计时: $secondsRemaining 秒")
         }
 
         Button(onClick = onContinueClick, modifier = Modifier.fillMaxWidth()) {
@@ -102,9 +105,14 @@ private fun RoundConfirmScreenPreview() {
                     Player(id = "1", name = "Host", isHost = true, continueConfirmed = true),
                     Player(id = "2", name = "Guest", isHost = false, continueConfirmed = false),
                 ),
-                currentPlayerId = "1",
-                currentPlayerName = "Host",
-                autoContinueEnabled = true,
+                currentPlayer = CurrentPlayerUiState(
+                    id = "1",
+                    name = "Host",
+                ),
+                config = RoomConfigUiState(
+                    autoContinueEnabled = true,
+                    totalRounds = 3,
+                ),
             ),
             onBack = {},
             onPlayerSelected = {},

@@ -48,6 +48,7 @@ fun AppNavHost(
     val roomState by roomViewModel.uiState.collectAsStateWithLifecycle()
     val matchState by matchViewModel.uiState.collectAsStateWithLifecycle()
     var dispatchedMatchId by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastNavigatedRoomId by rememberSaveable { mutableStateOf<String?>(null) }
 
     NavHost(
         navController = navController,
@@ -71,32 +72,29 @@ fun AppNavHost(
                 roomEntryViewModel.setGame(destination.gameId)
             }
 
+            LaunchedEffect(roomState.roomId) {
+                if (roomState.roomId.isNotBlank() && roomState.roomId != lastNavigatedRoomId) {
+                    lastNavigatedRoomId = roomState.roomId
+                    navController.navigate(RoomDestination(roomId = roomState.roomId))
+                }
+            }
+
             RoomEntryScreen(
                 uiState = roomEntryState.copy(gameId = destination.gameId),
                 onBack = navController::popBackStack,
                 onPlayerNameChange = roomEntryViewModel::setPlayerName,
                 onRoomIdInputChange = roomEntryViewModel::setRoomIdInput,
                 onCreateRoomClick = {
-                    val previousRoomId = roomViewModel.uiState.value.roomId
                     roomViewModel.createRoom(
                         gameId = destination.gameId,
                         playerName = roomEntryState.playerName.ifBlank { "Host" },
                     )
-                    val roomId = roomViewModel.uiState.value.roomId
-                    if (roomId.isNotBlank() && roomId != previousRoomId) {
-                        navController.navigate(RoomDestination(roomId = roomId))
-                    }
                 },
                 onJoinRoomClick = {
-                    val requestedRoomId = roomEntryState.roomIdInput.trim().uppercase()
                     roomViewModel.joinRoom(
-                        roomId = requestedRoomId,
+                        roomId = roomEntryState.roomIdInput.trim().uppercase(),
                         playerName = roomEntryState.playerName.ifBlank { "Guest" },
                     )
-                    val roomId = roomViewModel.uiState.value.roomId
-                    if (roomId.isNotBlank() && roomId == requestedRoomId) {
-                        navController.navigate(RoomDestination(roomId = roomId))
-                    }
                 },
             )
         }
@@ -123,6 +121,7 @@ fun AppNavHost(
                     navController.navigate(BindQrDestination(roomId = destination.roomId))
                 },
                 onAutoContinueChange = roomViewModel::toggleAutoContinue,
+                onTotalRoundsChange = roomViewModel::setTotalRounds,
             )
         }
 

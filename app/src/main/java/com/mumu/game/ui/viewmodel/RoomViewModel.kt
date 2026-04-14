@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.mumu.game.domain.model.Room
 import com.mumu.game.domain.model.RoomStatus
 import com.mumu.game.domain.repository.GameRepository
+import com.mumu.game.ui.state.CurrentPlayerUiState
+import com.mumu.game.ui.state.RoomConfigUiState
 import com.mumu.game.ui.state.RoomUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -47,14 +49,16 @@ class RoomViewModel(
     fun createRoom(gameId: String, playerName: String) {
         runRoomAction {
             val room = repository.createRoom(gameId = gameId, playerName = playerName)
-            bindRoom(roomId = room.roomId, playerId = room.players.first { it.isHost }.id)
+            val playerId = repository.currentPlayerId(room.roomId) ?: room.players.first { it.isHost }.id
+            bindRoom(roomId = room.roomId, playerId = playerId)
         }
     }
 
     fun joinRoom(roomId: String, playerName: String) {
         runRoomAction {
             val room = repository.joinRoom(roomId = roomId, playerName = playerName)
-            bindRoom(roomId = room.roomId, playerId = room.players.last().id)
+            val playerId = repository.currentPlayerId(room.roomId) ?: room.players.last().id
+            bindRoom(roomId = room.roomId, playerId = playerId)
         }
     }
 
@@ -91,6 +95,14 @@ class RoomViewModel(
         val playerId = currentPlayerId ?: return
         runRoomAction {
             updateState(repository.setAutoContinue(roomId = roomId, playerId = playerId, enabled = enabled))
+        }
+    }
+
+    fun setTotalRounds(totalRounds: Int) {
+        val roomId = uiState.value.roomId
+        val playerId = currentPlayerId ?: return
+        runRoomAction {
+            updateState(repository.setTotalRounds(roomId = roomId, playerId = playerId, totalRounds = totalRounds))
         }
     }
 
@@ -149,10 +161,17 @@ class RoomViewModel(
                 gameName = gamesById[room.gameId]?.name.orEmpty(),
                 status = room.status,
                 players = room.players,
-                currentPlayerId = currentPlayer?.id,
-                currentPlayerName = currentPlayer?.name.orEmpty(),
-                isCurrentPlayerReady = currentPlayer?.isReady == true,
-                autoContinueEnabled = room.autoContinueEnabled,
+                currentPlayer = CurrentPlayerUiState(
+                    id = currentPlayer?.id,
+                    name = currentPlayer?.name.orEmpty(),
+                    isReady = currentPlayer?.isReady == true,
+                ),
+                config = RoomConfigUiState(
+                    autoContinueEnabled = room.config.autoContinueEnabled,
+                    totalRounds = room.config.totalRounds,
+                    playerRollEnabled = room.config.playerRollEnabled,
+                    canEdit = isCurrentUserHost && room.status in setOf(RoomStatus.WAITING, RoomStatus.READY),
+                ),
                 currentMatchId = room.currentMatchId,
                 currentMatch = room.currentMatch,
                 lastMatchSummary = room.lastMatchSummary,
@@ -170,7 +189,7 @@ class RoomViewModel(
         val currentRound = room.currentMatch?.currentRound ?: return false
         val totalRounds = room.currentMatch.totalRounds
         return room.status == RoomStatus.ROUND_CONFIRMING &&
-            room.autoContinueEnabled &&
+            room.config.autoContinueEnabled &&
             currentRound in 1 until totalRounds
     }
 
@@ -199,7 +218,7 @@ class RoomViewModel(
                 _uiState.update { currentState ->
                     if (
                         currentState.status != RoomStatus.ROUND_CONFIRMING ||
-                        !currentState.autoContinueEnabled ||
+                        !currentState.config.autoContinueEnabled ||
                         currentState.currentMatch?.currentRound != countdownRound
                     ) {
                         currentState
@@ -241,13 +260,15 @@ class RoomViewModel(
         }
     }
 
-    private fun runRoomAction(action: () -> Unit) {
-        try {
-            action()
-        } catch (error: IllegalArgumentException) {
-            emitMessage(error.message)
-        } catch (error: IllegalStateException) {
-            emitMessage(error.message)
+    private fun runRoomAction(action: suspend () -> Unit) {
+        coroutineScope.launch {
+            try {
+                action()
+            } catch (error: IllegalArgumentException) {
+                emitMessage(error.message)
+            } catch (error: IllegalStateException) {
+                emitMessage(error.message)
+            }
         }
     }
 

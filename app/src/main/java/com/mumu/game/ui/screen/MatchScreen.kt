@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.mumu.game.domain.model.RoomStatus
+import com.mumu.game.ui.state.MatchConfigUiState
+import com.mumu.game.ui.state.MatchProgressUiState
 import com.mumu.game.ui.state.MatchUiState
 import com.mumu.game.ui.theme.GameTheme
 
@@ -25,6 +27,8 @@ fun MatchScreen(
     onResetMatchClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val progress = uiState.progress
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -37,20 +41,20 @@ fun MatchScreen(
 
         Text(text = "对局", style = MaterialTheme.typography.headlineSmall)
         Text(text = "房间 ID: ${uiState.roomId}")
-        Text(text = "第 ${uiState.currentRound} / ${uiState.totalRounds} 回合")
+        Text(text = "第 ${progress.currentRound} / ${progress.totalRounds} 回合")
         Text(text = "状态: ${uiState.status.name}")
 
-        if (uiState.rounds.isEmpty()) {
+        if (progress.rounds.isEmpty()) {
             Text(text = "等待回合开始")
         } else {
-            uiState.rounds.forEach { round ->
+            progress.rounds.forEach { round ->
                 Text(text = "第 ${round.roundIndex} 回合: ${round.playerOneResult.name} / ${round.playerTwoResult.name}")
             }
         }
 
         Button(
             onClick = onPlayRoundClick,
-            enabled = uiState.status == RoomStatus.PLAYING && uiState.currentRound < uiState.totalRounds,
+            enabled = uiState.status == RoomStatus.PLAYING && progress.currentRound < progress.totalRounds,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(text = "进行下一回合")
@@ -73,8 +77,13 @@ private fun MatchScreenPreview() {
                 roomId = "ABCD",
                 matchId = "MATCH",
                 status = RoomStatus.PLAYING,
-                currentRound = 1,
-                totalRounds = 3,
+                progress = MatchProgressUiState(
+                    currentRound = 1,
+                    totalRounds = 3,
+                ),
+                config = MatchConfigUiState(
+                    autoContinueEnabled = true,
+                ),
             ),
             onBack = {},
             onPlayRoundClick = {},

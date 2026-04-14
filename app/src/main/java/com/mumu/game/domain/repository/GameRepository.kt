@@ -7,25 +7,33 @@ import kotlinx.coroutines.flow.Flow
 interface GameRepository {
     fun getGameList(): List<GameDefinition>
 
-    fun createRoom(gameId: String, playerName: String): Room
+    suspend fun createRoom(gameId: String, playerName: String): Room
 
-    fun joinRoom(roomId: String, playerName: String): Room
+    suspend fun joinRoom(roomId: String, playerName: String): Room
 
-    fun getRoom(roomId: String): Room
+    suspend fun getRoom(roomId: String): Room
 
     fun observeRoom(roomId: String): Flow<Room>
 
-    fun setReady(roomId: String, playerId: String, isReady: Boolean): Room
+    suspend fun setReady(roomId: String, playerId: String, isReady: Boolean): Room
 
-    fun setAutoContinue(roomId: String, playerId: String, enabled: Boolean): Room
+    suspend fun setAutoContinue(roomId: String, playerId: String, enabled: Boolean): Room
 
-    fun startMatch(roomId: String, playerId: String): Room
+    suspend fun setTotalRounds(roomId: String, playerId: String, totalRounds: Int): Room
 
-    fun confirmNextRound(roomId: String, playerId: String): Room
+    suspend fun setPlayerRollEnabled(roomId: String, playerId: String, enabled: Boolean): Room
 
-    fun playNextRound(roomId: String): Room
+    suspend fun startMatch(roomId: String, playerId: String): Room
 
-    fun finishMatch(roomId: String): Room
+    suspend fun roll(roomId: String, playerId: String): Room
 
-    fun resetRoomForNextMatch(roomId: String): Room
+    suspend fun confirmNextRound(roomId: String, playerId: String): Room
+
+    suspend fun playNextRound(roomId: String): Room
+
+    suspend fun finishMatch(roomId: String): Room
+
+    suspend fun resetRoomForNextMatch(roomId: String): Room
+
+    fun currentPlayerId(roomId: String): String?
 }

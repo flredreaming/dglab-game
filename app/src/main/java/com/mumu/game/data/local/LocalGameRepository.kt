@@ -5,6 +5,7 @@ import com.mumu.game.domain.model.GameOutcome
 import com.mumu.game.domain.model.MatchSession
 import com.mumu.game.domain.model.Player
 import com.mumu.game.domain.model.Room
+import com.mumu.game.domain.model.RoomConfig
 import com.mumu.game.domain.model.RoomStatus
 import com.mumu.game.domain.model.RoundResult
 import com.mumu.game.domain.repository.GameRepository
@@ -20,6 +21,7 @@ class LocalGameRepository(
     private val rooms = mutableMapOf<String, Room>()
     private val roomFlows = mutableMapOf<String, MutableStateFlow<Room>>()
     private val matches = mutableMapOf<String, MatchState>()
+    private val currentPlayerIdsByRoom = mutableMapOf<String, String>()
     private val games = listOf(
         GameDefinition(
             id = "dice",
@@ -30,7 +32,7 @@ class LocalGameRepository(
 
     override fun getGameList(): List<GameDefinition> = games
 
-    override fun createRoom(gameId: String, playerName: String): Room = synchronized(lock) {
+    override suspend fun createRoom(gameId: String, playerName: String): Room = synchronized(lock) {
         require(games.any { it.id == gameId }) { "Unknown game: $gameId" }
 
         var roomId: String
@@ -48,14 +50,16 @@ class LocalGameRepository(
                     isHost = true,
                 )
             ),
+            config = RoomConfig(totalRounds = DEFAULT_TOTAL_ROUNDS),
         )
 
         rooms[roomId] = room
         roomFlows[roomId] = MutableStateFlow(room)
+        currentPlayerIdsByRoom[roomId] = room.players.first().id
         room
     }
 
-    override fun joinRoom(roomId: String, playerName: String): Room = synchronized(lock) {
+    override suspend fun joinRoom(roomId: String, playerName: String): Room = synchronized(lock) {
         val room = requireRoom(roomId)
         check(room.players.size < 2) { "Room is full" }
 
@@ -69,10 +73,12 @@ class LocalGameRepository(
                     isHost = false,
                 )
             )
-        )
+        ).also { joinedRoom ->
+            currentPlayerIdsByRoom[joinedRoom.roomId] = joinedRoom.players.last().id
+        }
     }
 
-    override fun getRoom(roomId: String): Room = synchronized(lock) {
+    override suspend fun getRoom(roomId: String): Room = synchronized(lock) {
         requireRoom(roomId)
     }
 
@@ -80,7 +86,7 @@ class LocalGameRepository(
         requireFlow(roomId).asStateFlow()
     }
 
-    override fun setReady(roomId: String, playerId: String, isReady: Boolean): Room = synchronized(lock) {
+    override suspend fun setReady(roomId: String, playerId: String, isReady: Boolean): Room = synchronized(lock) {
         val room = requireRoom(roomId)
         check(room.status == RoomStatus.WAITING || room.status == RoomStatus.READY) {
             "Ready state can only change while waiting in the lobby"
@@ -101,14 +107,26 @@ class LocalGameRepository(
         )
     }
 
-    override fun setAutoContinue(roomId: String, playerId: String, enabled: Boolean): Room = synchronized(lock) {
+    override suspend fun setAutoContinue(roomId: String, playerId: String, enabled: Boolean): Room = synchronized(lock) {
         val room = requireRoom(roomId)
-        requireHost(room, playerId)
-        check(room.status != RoomStatus.PLAYING) { "Auto-continue cannot change during active gameplay" }
-        updateRoom(roomId, room.copy(autoContinueEnabled = enabled))
+        requireEditableRoomConfig(room, playerId)
+        updateRoom(roomId, room.copy(config = room.config.copy(autoContinueEnabled = enabled)))
     }
 
-    override fun startMatch(roomId: String, playerId: String): Room = synchronized(lock) {
+    override suspend fun setTotalRounds(roomId: String, playerId: String, totalRounds: Int): Room = synchronized(lock) {
+        val room = requireRoom(roomId)
+        requireEditableRoomConfig(room, playerId)
+        require(totalRounds in 1..20) { "Total rounds must be between 1 and 20" }
+        updateRoom(roomId, room.copy(config = room.config.copy(totalRounds = totalRounds)))
+    }
+
+    override suspend fun setPlayerRollEnabled(roomId: String, playerId: String, enabled: Boolean): Room = synchronized(lock) {
+        val room = requireRoom(roomId)
+        requireEditableRoomConfig(room, playerId)
+        updateRoom(roomId, room.copy(config = room.config.copy(playerRollEnabled = enabled)))
+    }
+
+    override suspend fun startMatch(roomId: String, playerId: String): Room = synchronized(lock) {
         val room = requireRoom(roomId)
         requireHost(room, playerId)
         check(room.status == RoomStatus.READY) { "Room is not ready to start" }
@@ -128,17 +146,17 @@ class LocalGameRepository(
                     matchId = matchId,
                     roomId = roomId,
                     currentRound = 0,
-                    totalRounds = TOTAL_ROUNDS,
+                    totalRounds = room.config.totalRounds,
                     rounds = emptyList(),
                     status = RoomStatus.PLAYING,
                 ),
                 lastMatchSummary = null,
-                players = room.players.map { it.copy(continueConfirmed = false) },
+                players = room.players.map { it.copy(continueConfirmed = false, currentRoll = null) },
             ),
         )
     }
 
-    override fun confirmNextRound(roomId: String, playerId: String): Room = synchronized(lock) {
+    override suspend fun confirmNextRound(roomId: String, playerId: String): Room = synchronized(lock) {
         val room = requireRoom(roomId)
         requireMatch(roomId)
         check(room.status == RoomStatus.ROUND_CONFIRMING) { "Room is not waiting for confirmations" }
@@ -152,10 +170,10 @@ class LocalGameRepository(
 
         val currentMatch = room.currentMatch
         if (currentMatch != null && currentMatch.currentRound >= currentMatch.totalRounds) {
-            val roomReadyToFinish = room.copy(players = updatedPlayers.map { it.copy(continueConfirmed = false) })
-            return@synchronized updateRoom(roomId, roomReadyToFinish).let {
-                finishMatch(roomId)
-            }
+            val roomReadyToFinish = room.copy(
+                players = updatedPlayers.map { it.copy(continueConfirmed = false, currentRoll = null) }
+            )
+            return@synchronized finishMatchLocked(roomId = roomId, room = updateRoom(roomId, roomReadyToFinish))
         }
 
         updateRoom(
@@ -163,18 +181,23 @@ class LocalGameRepository(
             room = room.copy(
                 status = RoomStatus.PLAYING,
                 currentMatch = room.currentMatch?.copy(status = RoomStatus.PLAYING),
-                players = updatedPlayers.map { it.copy(continueConfirmed = false) },
+                players = updatedPlayers.map { it.copy(continueConfirmed = false, currentRoll = null) },
             ),
         )
     }
 
-    override fun playNextRound(roomId: String): Room = synchronized(lock) {
+    override suspend fun playNextRound(roomId: String): Room = synchronized(lock) {
         val room = requireRoom(roomId)
         check(room.status == RoomStatus.PLAYING) { "Match is not ready to play" }
         val match = requireMatch(roomId)
 
-        val playerOneValue = random.nextInt(1, 7)
-        val playerTwoValue = random.nextInt(1, 7)
+        if (room.config.playerRollEnabled) {
+            check(room.players.all { it.currentRoll != null }) { "Both players must roll before resolving the round" }
+        }
+        val playerOneValue =
+            if (room.config.playerRollEnabled) requireNotNull(room.players[0].currentRoll) else random.nextInt(1, 7)
+        val playerTwoValue =
+            if (room.config.playerRollEnabled) requireNotNull(room.players[1].currentRoll) else random.nextInt(1, 7)
         val round = RoundResult(
             roundIndex = match.rounds.size + 1,
             playerOneValue = playerOneValue,
@@ -193,44 +216,21 @@ class LocalGameRepository(
                     matchId = match.matchId,
                     roomId = roomId,
                     currentRound = rounds.size,
-                    totalRounds = TOTAL_ROUNDS,
+                    totalRounds = room.config.totalRounds,
                     rounds = rounds,
                     status = RoomStatus.ROUND_CONFIRMING,
                 ),
-                players = room.players.map { it.copy(continueConfirmed = false) },
+                players = room.players.map { it.copy(continueConfirmed = false, currentRoll = null) },
             ),
         )
     }
 
-    override fun finishMatch(roomId: String): Room = synchronized(lock) {
+    override suspend fun finishMatch(roomId: String): Room = synchronized(lock) {
         val room = requireRoom(roomId)
-        val match = requireMatch(roomId)
-        check(match.rounds.size == TOTAL_ROUNDS) { "Match cannot finish before all rounds are played" }
-        matches.remove(roomId)
-
-        val summary = MatchSession(
-            matchId = match.matchId,
-            roomId = roomId,
-            currentRound = match.rounds.size,
-            totalRounds = TOTAL_ROUNDS,
-            rounds = match.rounds,
-            status = RoomStatus.FINISHED,
-            finalResult = if (match.rounds.isEmpty()) null else decideFinalResult(match.rounds),
-        )
-
-        updateRoom(
-            roomId = roomId,
-            room = room.copy(
-                status = RoomStatus.FINISHED,
-                currentMatchId = null,
-                currentMatch = null,
-                lastMatchSummary = summary,
-                players = room.players.map { it.copy(continueConfirmed = false) },
-            ),
-        )
+        finishMatchLocked(roomId = roomId, room = room)
     }
 
-    override fun resetRoomForNextMatch(roomId: String): Room = synchronized(lock) {
+    override suspend fun resetRoomForNextMatch(roomId: String): Room = synchronized(lock) {
         val room = requireRoom(roomId)
         check(room.status == RoomStatus.FINISHED) { "Only finished rooms can reset for the next match" }
         matches.remove(roomId)
@@ -246,10 +246,15 @@ class LocalGameRepository(
                     it.copy(
                         isReady = false,
                         continueConfirmed = false,
+                        currentRoll = null,
                     )
                 },
             ),
         )
+    }
+
+    override fun currentPlayerId(roomId: String): String? = synchronized(lock) {
+        currentPlayerIdsByRoom[roomId]
     }
 
     private fun requireRoom(roomId: String): Room {
@@ -267,6 +272,55 @@ class LocalGameRepository(
     private fun requireHost(room: Room, playerId: String) {
         val player = room.players.firstOrNull { it.id == playerId } ?: error("Player not found: $playerId")
         check(player.isHost) { "Only the host can perform this action" }
+    }
+
+    private fun requireEditableRoomConfig(room: Room, playerId: String) {
+        requireHost(room, playerId)
+        check(room.status == RoomStatus.WAITING || room.status == RoomStatus.READY) {
+            "Room config can only change before the match starts"
+        }
+    }
+
+    private fun finishMatchLocked(roomId: String, room: Room): Room {
+        val match = requireMatch(roomId)
+        check(match.rounds.size == room.config.totalRounds) { "Match cannot finish before all rounds are played" }
+        matches.remove(roomId)
+
+        val summary = MatchSession(
+            matchId = match.matchId,
+            roomId = roomId,
+            currentRound = match.rounds.size,
+            totalRounds = room.config.totalRounds,
+            rounds = match.rounds,
+            status = RoomStatus.FINISHED,
+            finalResult = if (match.rounds.isEmpty()) null else decideFinalResult(match.rounds),
+        )
+
+        return updateRoom(
+            roomId = roomId,
+            room = room.copy(
+                status = RoomStatus.FINISHED,
+                currentMatchId = null,
+                currentMatch = null,
+                lastMatchSummary = summary,
+                players = room.players.map { it.copy(continueConfirmed = false, currentRoll = null) },
+            ),
+        )
+    }
+
+    override suspend fun roll(roomId: String, playerId: String): Room = synchronized(lock) {
+        val room = requireRoom(roomId)
+        val match = requireMatch(roomId)
+        check(room.status == RoomStatus.PLAYING) { "Match is not ready to play" }
+        check(room.config.playerRollEnabled) { "Player roll is disabled" }
+        check(match.rounds.size < room.config.totalRounds) { "All rounds already played" }
+
+        val updatedPlayers = room.players.updatePlayer(playerId) {
+            check(currentRoll == null) { "Player already rolled this round" }
+            copy(currentRoll = random.nextInt(1, 7))
+        }
+
+        updateRoom(roomId, room.copy(players = updatedPlayers))
     }
 
     private fun updateRoom(roomId: String, room: Room): Room {
@@ -322,6 +376,6 @@ class LocalGameRepository(
     )
 
     private companion object {
-        const val TOTAL_ROUNDS = 3
+        const val DEFAULT_TOTAL_ROUNDS = 3
     }
 }

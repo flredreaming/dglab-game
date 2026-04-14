@@ -5,7 +5,7 @@ data class Room(
     val gameId: String,
     val status: RoomStatus = RoomStatus.WAITING,
     val players: List<Player> = emptyList(),
-    val autoContinueEnabled: Boolean = true,
+    val config: RoomConfig = RoomConfig(),
     val currentMatchId: String? = null,
     val currentMatch: MatchSession? = null,
     val lastMatchSummary: MatchSession? = null,

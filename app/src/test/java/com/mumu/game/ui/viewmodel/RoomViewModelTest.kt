@@ -53,7 +53,19 @@ class RoomViewModelTest {
 
         viewModel.toggleAutoContinue(enabled = false)
 
-        assertFalse(viewModel.uiState.value.autoContinueEnabled)
+        assertFalse(viewModel.uiState.value.config.autoContinueEnabled)
+        scope.cancel()
+    }
+
+    @Test
+    fun changeTotalRounds_updatesUiStateForHostBeforeStart() = runBlocking {
+        val scope = testScope()
+        val viewModel = RoomViewModel(repository = repository, scope = scope)
+        viewModel.createRoom(gameId = "dice", playerName = "Host")
+
+        viewModel.setTotalRounds(totalRounds = 7)
+
+        assertEquals(7, viewModel.uiState.value.config.totalRounds)
         scope.cancel()
     }
 
@@ -164,7 +176,7 @@ class RoomViewModelTest {
     }
 
     @Test
-    fun toggleAutoContinueOffDuringRoundConfirming_cancelsCountdown() = runBlocking {
+    fun toggleAutoContinueDuringRoundConfirming_isRejected() = runBlocking {
         val delays = Channel<Unit>(capacity = Channel.UNLIMITED)
         val createdRoom = repository.createRoom(gameId = "dice", playerName = "Host")
         val joinedRoom = repository.joinRoom(roomId = createdRoom.roomId, playerName = "Guest")
@@ -184,15 +196,11 @@ class RoomViewModelTest {
         )
 
         viewModel.bindRoom(createdRoom.roomId, hostId)
-        delays.send(Unit)
-        assertEquals(14, viewModel.uiState.value.autoContinueSecondsRemaining)
-
         viewModel.toggleAutoContinue(enabled = false)
-        repeat(20) { delays.send(Unit) }
 
         assertEquals(com.mumu.game.domain.model.RoomStatus.ROUND_CONFIRMING, viewModel.uiState.value.status)
-        assertEquals(null, viewModel.uiState.value.autoContinueSecondsRemaining)
-        assertTrue(viewModel.uiState.value.players.all { !it.continueConfirmed })
+        assertTrue(viewModel.uiState.value.config.autoContinueEnabled)
+        assertEquals(15, viewModel.uiState.value.autoContinueSecondsRemaining)
         scope.cancel()
     }
 

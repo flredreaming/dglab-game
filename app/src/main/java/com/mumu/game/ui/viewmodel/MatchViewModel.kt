@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mumu.game.domain.model.Room
 import com.mumu.game.domain.repository.GameRepository
+import com.mumu.game.ui.state.MatchConfigUiState
+import com.mumu.game.ui.state.MatchProgressUiState
 import com.mumu.game.ui.state.MatchUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -76,22 +78,28 @@ class MatchViewModel(
                 roomId = room.roomId,
                 matchId = room.currentMatchId ?: room.lastMatchSummary?.matchId,
                 status = room.status,
-                currentRound = match?.currentRound ?: 0,
-                totalRounds = match?.totalRounds ?: 0,
-                rounds = match?.rounds.orEmpty(),
-                finalResult = room.lastMatchSummary?.finalResult,
-                autoContinueEnabled = room.autoContinueEnabled,
+                progress = MatchProgressUiState(
+                    currentRound = match?.currentRound ?: 0,
+                    totalRounds = match?.totalRounds ?: 0,
+                    rounds = match?.rounds.orEmpty(),
+                    finalResult = room.lastMatchSummary?.finalResult,
+                ),
+                config = MatchConfigUiState(
+                    autoContinueEnabled = room.config.autoContinueEnabled,
+                ),
             )
         }
     }
 
-    private fun runAction(action: () -> Unit) {
-        try {
-            action()
-        } catch (error: IllegalArgumentException) {
-            emitMessage(error.message)
-        } catch (error: IllegalStateException) {
-            emitMessage(error.message)
+    private fun runAction(action: suspend () -> Unit) {
+        coroutineScope.launch {
+            try {
+                action()
+            } catch (error: IllegalArgumentException) {
+                emitMessage(error.message)
+            } catch (error: IllegalStateException) {
+                emitMessage(error.message)
+            }
         }
     }
 

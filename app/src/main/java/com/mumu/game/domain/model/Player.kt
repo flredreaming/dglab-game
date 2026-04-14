@@ -6,4 +6,5 @@ data class Player(
     val isHost: Boolean,
     val isReady: Boolean = false,
     val continueConfirmed: Boolean = false,
+    val currentRoll: Int? = null,
 )

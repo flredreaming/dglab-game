@@ -1,5 +1,22 @@
 # Remote Room FastAPI Implementation Plan
 
+## Progress Update 2026-04-14
+
+Current recorded status for this implementation thread:
+
+- Completed: FastAPI scaffold, `/health`, uniform `code/message/data` envelopes, room HTTP create/join/get, room config HTTP update, WebSocket room connection/action flow, Android remote repository integration, repository suspendification, ViewModel async call-chain update.
+- Completed: backend and Android both support `roll` and `play_next_round` as separate actions.
+- Completed: reserved config field `playerRollEnabled`, default `false`.
+- Current default behavior: no player-side roll button in Android; when `playerRollEnabled=false`, the server still generates round dice values during `play_next_round`.
+- Reserved future path: when `playerRollEnabled=true`, each player sends `roll`, the server records one random roll per player, then `play_next_round` resolves the round.
+- Verified on 2026-04-14:
+  - `python -m pytest server/tests -q`
+  - `./gradlew.bat testDebugUnitTest`
+
+Recommended next step after this checkpoint:
+
+- Expose `playerRollEnabled` in room config only when ready to open the feature, then add Android player `roll` UI and MatchViewModel action handling behind that flag.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the current local-only two-player room flow with a FastAPI-backed remote room flow that supports create/join, ready sync, host-only start, three-round progression, and room snapshot broadcasting.
