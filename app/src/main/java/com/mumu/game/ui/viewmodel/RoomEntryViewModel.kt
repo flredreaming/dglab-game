@@ -22,4 +22,35 @@ class RoomEntryViewModel : ViewModel() {
     fun setRoomIdInput(roomId: String) {
         _uiState.update { it.copy(roomIdInput = roomId) }
     }
+
+    fun setServerAddressInput(serverAddress: String) {
+        _uiState.update { it.copy(serverAddressInput = serverAddress) }
+    }
+
+    fun showCreateModeDialog() {
+        _uiState.update {
+            it.copy(
+                isCreateModeDialogVisible = true,
+                isJoinModeDialogVisible = false,
+            )
+        }
+    }
+
+    fun showJoinModeDialog() {
+        _uiState.update {
+            it.copy(
+                isCreateModeDialogVisible = false,
+                isJoinModeDialogVisible = true,
+            )
+        }
+    }
+
+    fun dismissDialogs() {
+        _uiState.update {
+            it.copy(
+                isCreateModeDialogVisible = false,
+                isJoinModeDialogVisible = false,
+            )
+        }
+    }
 }
